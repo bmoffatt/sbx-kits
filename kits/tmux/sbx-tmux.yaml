@@ -1,0 +1,80 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: sbx tmux
+description: Login shells and agent launches land in a tmux session
+# The published tag (alongside :latest). Bump it when the config, the scripts
+# or the declarations change.
+version: "0.1.0"
+sourceUrl: https://github.com/bmoffatt/sbx-kits/tree/main/kits/tmux
+
+# Two ways in. With the shell workload (next to a claude mixin, say) a login
+# shell starts tmux (/etc/profile.d). With the claude or codex workload the
+# agent's own launch is caught: shims named claude and codex sit first on PATH
+# for sbx's launch shell, and run the real binary in a tmux window, attaching
+# to it (see files/opt/sbx-tmux/bin/sbx-tmux-shim):
+#   sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest [--kit-arg prefix=C-a]
+# Either way, an attach by hand works too:
+#   sbx exec -it NAME -- sbx-tmux-attach --prefix C-a
+# sbx sets TERM=xterm-256color, COLORTERM and a fixed-offset TZ in the sandbox
+# whatever the host has; `-e TERM` (for xterm-ghostty, which this kit ships the
+# terminfo for) and `-e TZ=<IANA name>` (daylight saving) are optional extras.
+# Your own tmux config (mode-keys vi, key bindings) is ~/.tmux.conf in the
+# sandbox, as ever; the conf arg below (a URL, or the file in base64) has the
+# attach write it, and every attach sources it again.
+
+# met or not, this orders the startup hook below after the claude kit's
+integrates: ["claude"]
+
+# The inputs, all optional, as `sbx run --kit-arg <kit>.<name>=<value>` (or
+# `-e` with the env name). They are baked in at creation and read by
+# sbx-tmux-attach on every attach; its flags of the same names override them.
+args:
+  prefix:
+    default: ""
+    pattern: '^\S*$'
+    description: tmux prefix key, C-a say, when the host terminal is itself a tmux on C-b (default C-b)
+    env: SBX_TMUX_PREFIX
+  conf:
+    default: ""
+    description: your tmux config (mode-keys vi, key bindings), a URL or the file in base64; written to ~/.tmux.conf on every attach
+    env: SBX_TMUX_CONF
+  group:
+    default: "1"
+    pattern: '^[01]$'
+    description: each client gets a grouped session with its own current window (0 for a plain attach that follows the others)
+    env: SBX_TMUX_GROUP
+  cc:
+    default: "0"
+    pattern: '^[01]$'
+    description: 1 attaches in control mode (tmux -CC) for iTerm2's native tabs and panes
+    env: SBX_TMUX_CC
+
+capabilities:
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      # the shimmed agents are the links made here. sbx launches the workload's
+      # agent under a bash that sources BASH_ENV (/etc/sandbox-persistent.sh on
+      # the DHI kits); the shims go first on its PATH there. On an image
+      # without that file only the login shells (/etc/profile.d) see them.
+      install:
+        - description: agent shims first on PATH for sbx's launch shell
+          command: |
+            ln -sfn sbx-tmux-shim /opt/sbx-tmux/bin/claude
+            ln -sfn sbx-tmux-shim /opt/sbx-tmux/bin/codex
+            f=/etc/sandbox-persistent.sh
+            [ -f "$f" ] || exit 0
+            grep -q /opt/sbx-tmux/bin "$f" || printf '%s\n' 'export PATH=/opt/sbx-tmux/bin:$PATH' >> "$f"
+      # teammates open as split panes, whichever way claude is started; merged
+      # into settings.json (valid JSON only, left alone if it already says so)
+      # because the claude kits write that file too, so this kit can't ship it
+      startup:
+        - description: teammateMode auto in claude's settings.json
+          command: |
+            s=$HOME/.claude/settings.json
+            mkdir -p "$HOME/.claude"
+            if [ ! -s "$s" ]; then
+              echo '{"teammateMode":"auto"}' > "$s"
+            elif ! jq -e '.teammateMode == "auto"' "$s" >/dev/null 2>&1 && t=$(jq '.teammateMode = "auto"' "$s" 2>/dev/null); then
+              printf '%s\n' "$t" > "$s"
+            fi

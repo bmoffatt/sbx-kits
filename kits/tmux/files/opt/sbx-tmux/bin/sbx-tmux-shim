@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Stands in for an agent binary (claude, codex) on PATH, so `sbx run <agent>`
+# lands in the "sbx" tmux session instead of running the agent bare: the real
+# binary goes in a tmux window and this attaches. The kit's install hook links
+# /opt/sbx-tmux/bin/<agent> to this file for each agent it shims, and puts that
+# directory first on PATH for sbx's launch shell through BASH_ENV; the login
+# hook does the same for interactive shells. The real binary runs
+# directly when there is no terminal (headless runs, hooks), inside tmux
+# already (teammate panes, a shell in the session), or with SBX_TMUX_OFF=1.
+agent=${0##*/}
+dir=$(cd "${0%/*}" && pwd -P)
+real=
+while IFS= read -r -d: p; do
+  [[ -n $p && $p != "$dir" && -x $p/$agent ]] && { real=$p/$agent; break; }
+done <<<"$PATH:"
+[[ -n $real ]] || { echo "$agent: not found on PATH (besides this shim)" >&2; exit 127; }
+if [[ -n ${TMUX:-} || ${SBX_TMUX_OFF:-} == 1 ]] || ! [[ -t 0 && -t 1 ]]; then
+  exec "$real" "$@"
+fi
+# the same launch as a window already running (sbx's own, which always
+# carries the workload's flags, on a plain `sbx run --name NAME`) only
+# attaches to it; a different one (a prompt, --worktree, --continue, from
+# `sbx run --name NAME -- ARGS`) opens a new window running it, so a reattach
+# can start more work beside what is there. sbx-tmux-attach tags each window
+# it opens with the command string it was given, built here the same way.
+want=$(printf '%q ' "$real" "$@")
+if tmux has-session -t =sbx 2>/dev/null \
+   && tmux list-windows -t sbx -F '#{@sbx_cmd}' | grep -Fxq -- "$want"; then
+  exec sbx-tmux-attach
+fi
+exec sbx-tmux-attach -- "$real" "$@"

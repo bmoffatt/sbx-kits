@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Attach to the "sbx" tmux session, creating it first if need be, with a
+# shell in its first window. Run by
+# /etc/profile.d/sbx-tmux.sh for login shells (the shell workload), and by
+# hand from the host for any other workload, claude included:
+#   sbx exec -it NAME -- sbx-tmux-attach --prefix C-a
+#
+#   sbx-tmux-attach [--prefix KEY] [--conf FILE|URL] [--no-group] [--cc] [-- CMD ARG...]
+# CMD runs in a new window (the first one, if the session is being created),
+# which the client lands on; without it a new session gets a shell and an
+# existing one is just attached. KEY is the tmux prefix, e.g. C-a when the
+# host runs tmux too. --conf is the user's own tmux config (mode-keys vi, key
+# bindings, options), a URL or another file in the sandbox, written to
+# ~/.tmux.conf, which tmux reads after the kit's /etc/tmux.conf; every attach
+# sources it again, so a change counts without a server restart. Each client
+# gets a grouped session of its own: the same windows, its own current
+# window, so one terminal can stay on a window while another opens new work
+# (a CMD lands only the client that brought it on the new window). --no-group
+# attaches plainly instead, every client following the same current window;
+# grouped sessions make `tmux list-panes -a` list every pane once per
+# session, which trips tools that key on pane ids (oh-my-codex's team mode,
+# for one). --cc attaches in control mode (tmux -CC), which iTerm2 turns into
+# native tabs and panes; only for a client that is iTerm2 itself, not one
+# inside another tmux. The kit's args say the same through the environment,
+# SBX_TMUX_PREFIX, SBX_TMUX_CONF (a URL, or the file in base64),
+# SBX_TMUX_GROUP=0 and SBX_TMUX_CC=1, which is how the login hook and the
+# agent shims get them; a flag wins over its variable. Whatever isn't given,
+# or a C-b prefix, leaves tmux's default.
+prefix=${SBX_TMUX_PREFIX:-} conf=${SBX_TMUX_CONF:-} group=${SBX_TMUX_GROUP:-1} cc=${SBX_TMUX_CC:-0}
+cmd=()
+while (( $# )); do
+  case $1 in
+    --prefix) prefix=${2:-}; shift 2 ;;
+    --conf) conf=${2:-}; shift 2 ;;
+    --group) group=1; shift ;;
+    --no-group) group=0; shift ;;
+    --cc) cc=1; shift ;;
+    --) shift; cmd=("$@"); break ;;
+    *) break ;;
+  esac
+done
+# tmux hands a window command to sh, so it is quoted for sh
+pane=; (( ${#cmd[@]} )) && pane=$(printf '%q ' "${cmd[@]}")
+# the user's config; given a conf it is (re)written from that first, so the
+# conf is the truth for as long as it is set. A fetch or decode that fails
+# leaves the file and the attach alone, with a note.
+conf_file=$HOME/.tmux.conf
+if [[ -n $conf ]]; then
+  if [[ $conf == http://* || $conf == https://* ]]; then
+    curl -fsSL --max-time 10 "$conf" -o "$conf_file.tmp" && mv "$conf_file.tmp" "$conf_file" || { rm -f "$conf_file.tmp"; echo "sbx-tmux-attach: could not fetch $conf" >&2; }
+  elif [[ -f $conf ]]; then
+    conf_file=$conf
+  else
+    printf %s "$conf" | base64 -d > "$conf_file.tmp" 2>/dev/null && mv "$conf_file.tmp" "$conf_file" || { rm -f "$conf_file.tmp"; echo "sbx-tmux-attach: conf is neither a URL, a file nor base64" >&2; }
+  fi
+fi
+
+# the prefix is per attach, so an earlier attach's is undone first, or it
+# would stick; the user's config is sourced after, so a prefix set there wins
+# and a change since the server started gets read (a new server reads the
+# file itself too, so it is read twice then, which tmux config takes fine)
+cmds=(set -gu prefix)
+old=$(tmux show -gv prefix 2>/dev/null)
+[[ -n $old && $old != C-b ]] && cmds+=(\; unbind -q "$old")
+[[ -n $prefix && $prefix != C-b ]] && cmds+=(\; set -g prefix "$prefix" \; bind "$prefix" send-prefix)
+[[ -s $conf_file ]] && cmds+=(\; source-file -q "$conf_file")
+
+# a missing session is created in the same command list (a server with no
+# session exits as soon as its list ends); the command, if any, runs in the
+# first window, or in a new one of an existing session. The window is tagged
+# with the command as given (tmux's own record of it is requoted), which is
+# how the agent shims tell a launch already running from a new one.
+win=
+tag=(); [[ -n $pane ]] && tag=(\; set -w @sbx_cmd "$pane")
+if tmux has-session -t =sbx 2>/dev/null; then
+  tmux "${cmds[@]}" || exit
+  if [[ -n $pane ]]; then
+    win=$(tmux new-window -d -t sbx: -c "$PWD" -P -F '#{window_id}' "$pane") || exit
+    tmux set -w -t "$win" @sbx_cmd "$pane"
+  fi
+else
+  tmux new-session -d -s sbx -c "$PWD" ${pane:+"$pane"} "${tag[@]}" \; "${cmds[@]}" || exit
+fi
+
+# a grouped client has its own current window and dies with its client, the
+# base session staying; a plain attach shares the current window with any
+# other client of the session
+tmux=(tmux -u); [[ $cc == 1 ]] && tmux+=(-CC)
+if [[ $group == 1 ]]; then
+  exec "${tmux[@]}" new-session -t sbx -s "sbx-$$" \; set destroy-unattached on ${win:+\; select-window -t "$win"}
+fi
+exec "${tmux[@]}" attach-session -t sbx ${win:+\; select-window -t "$win"}

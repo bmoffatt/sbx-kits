@@ -1,0 +1,3 @@
+# The kit's build context is this directory (kits/tmux). Only files/ is copied
+# into the overlay; keep the docs out of the context.
+README.md
