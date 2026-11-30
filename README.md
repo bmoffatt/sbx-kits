@@ -6,6 +6,7 @@ My [sbx](https://docs.docker.com/ai/sandboxes/) (Docker Sandboxes) kits, one dir
 | --- | --- | --- | --- |
 | [`statusline`](kits/statusline) | Statusline: directory, git branch, model, context window, cost, 5h/7d rate-limit gauges | `docker.io/bmoffatt/sbx-statusline` | `sbx-statusline` |
 | [`rules`](kits/rules) | Claude rules in `~/.claude/rules/` | `docker.io/bmoffatt/sbx-rules` | `sbx-rules` |
+| [`tmux`](kits/tmux) | Shells and agents in a tmux session; agent teams as split panes | `docker.io/bmoffatt/sbx-tmux` | (sandbox only) |
 
 ## Use
 

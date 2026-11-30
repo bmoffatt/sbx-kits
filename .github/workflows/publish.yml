@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kit: [statusline, rules]
+        kit: [statusline, rules, tmux]
     env:
       DIR: kits/${{ matrix.kit }}
       DESCRIPTOR: kits/${{ matrix.kit }}/sbx-${{ matrix.kit }}.yaml
