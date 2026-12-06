@@ -52,7 +52,7 @@ Kit args, passed at creation as `sbx run --kit-arg <name>=<value>` (or `-e` with
 
 ### What ships
 
-- `/etc/tmux.conf`: bash as the pane shell, mouse on, pane titles in the border once a window is split, the sandbox name in the status bar, agent teams on.
+- `/etc/tmux.conf`: bash as the pane shell, mouse on, pane titles in the border once a window is split, a status bar (the sandbox name, the windows) only while there is more than one window, agent teams on.
 - `/etc/profile.d/sbx-tmux.sh`: interactive login shells outside tmux attach.
 - `/usr/local/bin/sbx-tmux-attach`: the attach, with the options above.
 - `/opt/sbx-tmux/bin/sbx-tmux-shim`, linked as `claude` and `codex` by the install hook, first on PATH for sbx's launch shell and for login shells.
