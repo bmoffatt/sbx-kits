@@ -6,7 +6,7 @@
     {
       "name": "sbx-statusline",
       "source": "./kits/statusline",
-      "description": "Claude Code statusline: directory, git, model, context, cost, and rate-limit gauges"
+      "description": "Claude Code statusline: directory, git, model, context, memory/load, cost, and rate-limit gauges"
     },
     {
       "name": "sbx-rules",

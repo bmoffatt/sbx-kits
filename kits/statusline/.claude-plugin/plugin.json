@@ -1,7 +1,7 @@
 {
   "name": "sbx-statusline",
   "displayName": "sbx statusline",
-  "description": "Claude Code statusline: directory, git, model, context, cost, and rate-limit gauges",
+  "description": "Claude Code statusline: directory, git, model, context, memory/load, cost, and rate-limit gauges",
   "author": { "name": "Bryan Moffatt" },
   "homepage": "https://github.com/bmoffatt/sbx-kits/tree/main/kits/statusline",
   "repository": "https://github.com/bmoffatt/sbx-kits",
