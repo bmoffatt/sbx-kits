@@ -1,7 +1,7 @@
 ## sbx-statusline
 
 Part of [`bmoffatt/sbx-kits`](https://github.com/bmoffatt/sbx-kits). My Claude Code statusline, on two lines:
-directory, git branch and session lines changed (`+N/-N`) on the first; model, context window, memory and load, cost, and 5h/7d rate-limit gauges on
+directory (with some of its parents), git branch and session lines changed (`+N/-N`) on the first; model, context window, memory and load, cost, and 5h/7d rate-limit gauges on
 the second. It ships two ways, both using the same script:
 
 - [Claude Code plugin](#claude-code-plugin-host) for Claude Code running directly on your machine
@@ -10,11 +10,20 @@ the second. It ships two ways, both using the same script:
 A leading icon shows where Claude is running: apple on the macOS host, whale plus the sandbox name inside a sandbox,
 penguin on other Linux.
 
+When the session is in a git worktree, a green tree glyph (`WT_GLYPH` in the script) follows the directory, just before
+the branch. It marks the worktree but doesn't name it.
+
 The line adapts to the terminal width. Claude Code runs the script without a terminal, so it finds the width by walking
 up its parent processes to the first one attached to a tty and asking that terminal (`STATUSLINE_COLS` overrides, and
-`MARGIN` in the script sets the slack at the right edge). When the full line doesn't fit, line 1 sheds detail in this
-order: `wt:name` becomes `wt`, a long branch is cut with `…`, the sandbox name goes, then branch and directory shrink
-further. Line 2 wraps onto extra rows instead of dropping anything. On a wide terminal it is two lines, as above.
+`MARGIN` in the script sets the slack at the right edge). When the full line doesn't fit, line 1 gives way in this
+order: it wraps onto a second row (location on the first, branch and `+N/-N` on the second) rather than cut any name; only then are the branch and directory name cut with `…`, down to as little as 4
+characters each; and last the sandbox name goes (it ranks above both). Line 2 wraps onto extra rows instead of dropping anything. On a wide terminal it is two lines, as above.
+
+The directory shows up to `PATH_PARTS` components (3 by default, set at the top of the script), with `$HOME` collapsed
+to `~` and any leading components that don't fit shown as `…/`, for example `…/sbx-statusline/kits/statusline` or
+`~/code/x`. The parents are opportunistic: at each step above it uses as many components as fit, down to just the
+directory name, so showing more of the path never costs the branch or sandbox name. Set `PATH_PARTS=1` for
+the old name-only look.
 
 Memory comes from the cgroup v2 limit when there is one, else `/proc/meminfo` (used = total minus available). On macOS
 it comes from `sysctl hw.memsize` and `vm_stat`, with used computed the way Activity Monitor does (app memory plus
