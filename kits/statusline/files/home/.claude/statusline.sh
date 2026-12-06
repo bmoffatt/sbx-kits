@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code statusline.
 # Reads the session JSON on stdin and renders two lines:
-#   line 1: OS icon, directory, git branch, lines +/-, worktree, PR
+#   line 1: OS icon, directory, worktree marker, git branch, lines +/-, PR
 #   line 2: model, context, memory/load, cost, rate limits
 # Both adapt to the terminal width: line 1 sheds detail and line 2 wraps onto
 # a third row only when it would not fit.
@@ -10,6 +10,7 @@ set -uo pipefail
 shopt -s extglob   # vwidth() strips colour codes with an extglob pattern
 
 MARGIN=3          # columns left free at the right edge of the terminal
+PATH_PARTS=3      # most path components shown for the directory (1 = just its name)
 BRANCH_GLYPH='⎇'
 SEP='│'
 BAR_FULL='█'      # rate-limit gauge, filled cell
@@ -21,6 +22,7 @@ OS_MAC=$'\xef\x85\xb9'    # U+F179 apple: host
 OS_LINUX=$'\xef\x85\xbc'  # U+F17C tux: non-sandbox linux
 OS_SANDBOX=$'\xef\x8c\x88' # U+F308 docker whale: sandbox guest (IS_SANDBOX=1)
 OS_OTHER='?'
+WT_GLYPH=$'\xef\x86\xbb'  # U+F1BB tree: the directory is a git worktree
 
 json=$(cat)
 
@@ -141,7 +143,7 @@ vwidth() {
   local s=$1
   s=${s//$'\033'\[+([0-9;])m/}
   s=${s//"⚡"/xx}   # emoji presentation, two cells
-  s=${s//@("$BRANCH_GLYPH"|"$SEP"|"$BAR_FULL"|"$BAR_EMPTY"|"$RESET_GLYPH"|"…"|"$OS_MAC"|"$OS_LINUX"|"$OS_SANDBOX")/x}
+  s=${s//@("$BRANCH_GLYPH"|"$SEP"|"$BAR_FULL"|"$BAR_EMPTY"|"$RESET_GLYPH"|"…"|"$OS_MAC"|"$OS_LINUX"|"$OS_SANDBOX"|"$WT_GLYPH")/x}
   REPLY=${#s}
 }
 
@@ -167,45 +169,105 @@ if [[ "${IS_SANDBOX:-}" == "1" ]]; then   # sandbox name, right after the whale
 fi
 
 # ---- line 1: OS + directory + git -----------------------------------------
-dir="${CWD##*/}"; [[ -z "$dir" ]] && dir="/"
+# The directory is shown with its parents: $HOME collapses to "~", and when the
+# path has more components than fit, the leading ones become "…/". parts holds
+# the components; root is "/" for an absolute path outside $HOME.
+p=${CWD:-/}
+if [[ -n "${HOME:-}" && ( "$p" == "$HOME" || "$p" == "$HOME"/* ) ]]; then p="~${p#"$HOME"}"; fi
+root=""; parts=()
+if [[ "$p" == "/" ]]; then
+  parts=("/")
+else
+  if [[ "$p" == /* ]]; then root="/"; p=${p#/}; fi
+  IFS=/ read -ra parts <<<"$p"
+fi
+nparts=${#parts[@]}
+
+# path_prefix N -> $PFX: the parents to show before the directory name when N
+# components are shown in all.
+path_prefix() {
+  local n=$1 start i
+  PFX=""
+  ((n <= 1 && nparts > 1)) && return   # just the name, no parents and no "…/"
+  if ((n >= nparts)); then PFX=$root; start=0; else PFX="…/"; start=$((nparts - n)); fi
+  for ((i = start; i < nparts - 1; i++)); do PFX+="${parts[i]}/"; done
+}
+
 br=""; dirty=""
 if br=$(git -C "$CWD" symbolic-ref --quiet --short HEAD 2>/dev/null) \
   || br=$(git -C "$CWD" rev-parse --short HEAD 2>/dev/null); then
   [[ -n $(git -C "$CWD" status --porcelain --untracked-files=no 2>/dev/null | head -c1) ]] && dirty="${YELLOW}*${R}"
 fi
 
-# build_line1 WT HOST BMAX DMAX -> $L1, rebuilt smaller when the terminal is narrow.
-#   WT:   2 shows "wt:name", 1 just "wt", 0 nothing
+# pack SEP SEPW PIECE... -> ROWS[]: the pieces packed greedily onto rows of at
+# most W cells, SEP between pieces on a row (SEPW cells wide). OVER=1 when a
+# single piece is wider than W on its own, which wrapping cannot fix.
+pack() {
+  local sep=$1 sepw=$2 s w cur="" curw=0
+  shift 2
+  ROWS=(); OVER=0
+  for s in "$@"; do
+    vwidth "$s"; w=$REPLY
+    if [[ -z "$cur" ]]; then
+      cur=$s; curw=$w
+    elif ((curw + sepw + w <= W)); then
+      cur+="${sep}${s}"; curw=$((curw + sepw + w))
+    else
+      ROWS+=("$cur"); ((curw > W)) && OVER=1
+      cur=$s; curw=$w
+    fi
+  done
+  if [[ -n "$cur" ]]; then ROWS+=("$cur"); ((curw > W)) && OVER=1; fi
+}
+
+# build_line1 WT HOST BMAX DMAX NPATH -> ROWS/OVER: line 1 as separate pieces
+# (location, branch, +/-, PR) packed onto as many rows as the width needs.
+#   WT:   1 shows the worktree marker after the directory, 0 drops it
 #   HOST: 1 shows the sandbox name
 #   BMAX/DMAX: longest branch / directory name before it is cut with an ellipsis
+#   NPATH: path components shown for the directory
 build_line1() {
-  local l="$os"
-  (($2)) && l+="$host_seg"
-  trunc "$dir" "$4"; l+=" ${BLUE}${T}${R}"
+  local pcs=() loc="$os"
+  (($2)) && loc+="$host_seg"
+  path_prefix "$5"; trunc "${parts[nparts-1]}" "$4"
+  loc+=" "; [[ -n "$PFX" ]] && loc+="${D}${BLUE}${PFX}${R}"
+  loc+="${BLUE}${T}${R}"
+  # a tree after the directory marks a git worktree, ahead of the branch
+  (($1)) && [[ -n "$WORKTREE" ]] && loc+=" ${GREEN}${WT_GLYPH}${R}"
+  pcs+=("$loc")
   if [[ -n "$br" ]]; then
-    trunc "$br" "$3"; l+=" ${D}${GRAY}${BRANCH_GLYPH}${R} ${PINK}${T}${R}${dirty}"
+    trunc "$br" "$3"; pcs+=("${D}${GRAY}${BRANCH_GLYPH}${R} ${PINK}${T}${R}${dirty}")
   fi
   # lines changed this session, kept beside the branch they landed on
   if ((ADDED > 0 || REMOVED > 0)); then
-    l+=" ${GREEN}+${ADDED}${R}${D}/${R}${RED}-${REMOVED}${R}"
+    pcs+=("${GREEN}+${ADDED}${R}${D}/${R}${RED}-${REMOVED}${R}")
   fi
-  if [[ -n "$WORKTREE" ]]; then
-    (($1 == 2)) && l+=" ${D}${GRAY}wt:${WORKTREE}${R}"
-    (($1 == 1)) && l+=" ${D}${GRAY}wt${R}"
-  fi
-  [[ -n "$PR" ]] && l+=" ${D}${GRAY}#${PR}${R}"
-  L1=$l
+  [[ -n "$PR" ]] && pcs+=("${D}${GRAY}#${PR}${R}")
+  pack " " 1 "${pcs[@]}"
 }
 
-# Usable width, then the first (fullest) form of line 1 that fits. The steps
-# give up the least useful detail first: the worktree name, then the tail of a
-# long branch, then the sandbox name, then more of the branch and directory.
+# Usable width, then the first form of line 1 that fits. Each step is "WT HOST
+# BMAX DMAX MAXROWS", fullest first:
+#   - one row with everything;
+#   - wrap onto a second row rather than cut any name;
+#   - only then cut the branch and directory name, down to a few characters;
+#   - and last, drop the sandbox name, which ranks above both of them.
+# The parent path is opportunistic: at each step it uses as many components as
+# fit (up to PATH_PARTS), so showing more of it never costs anything else.
 term_cols
 W=999; [[ -n "$COLS" ]] && W=$((COLS - MARGIN))
-for lv in "2 1 999 999" "1 1 999 999" "1 1 16 999" "1 0 16 999" "1 0 12 14" "0 0 12 14"; do
-  build_line1 $lv; vwidth "$L1"; ((REPLY <= W)) && break
+for lv in "1 1 999 999 1" \
+          "1 1 999 999 2" "1 1 16 999 2" \
+          "1 1 14 14 2" "1 1 12 12 2" "1 1 10 10 2" "1 1 8 8 2" "1 1 6 6 2" "1 1 4 4 2" \
+          "1 0 12 14 2" "0 0 12 14 2"; do
+  set -- $lv; maxrows=$5
+  for ((np = PATH_PARTS; np >= 1; np--)); do
+    build_line1 $1 $2 $3 $4 $np
+    ((OVER == 0 && ${#ROWS[@]} <= maxrows)) && break 2
+  done
 done
-line1=$L1
+line1=${ROWS[0]}
+for ((i = 1; i < ${#ROWS[@]}; i++)); do line1+=$'\n'"${ROWS[i]}"; done
 
 # ---- model / effort / mode ------------------------------------------------
 m="${CYAN}${B}${MODEL}${R}"
@@ -301,18 +363,7 @@ done
 # ---- join -----------------------------------------------------------------
 # Pack the segments onto as few rows as fit: one row when the terminal is wide
 # enough, wrapping to more when it is not. Nothing is dropped.
-rows=(); cur=""; curw=0
-for s in "${seg[@]}"; do
-  vwidth "$s"; w=$REPLY
-  if [[ -z "$cur" ]]; then
-    cur=$s; curw=$w
-  elif ((curw + 3 + w <= W)); then   # 3 = " │ "
-    cur+=" ${D}${GRAY}${SEP}${R} ${s}"; curw=$((curw + 3 + w))
-  else
-    rows+=("$cur"); cur=$s; curw=$w
-  fi
-done
-[[ -n "$cur" ]] && rows+=("$cur")
+pack " ${D}${GRAY}${SEP}${R} " 3 "${seg[@]}"   # 3 = " │ "
 
 printf '%s' "$line1"
-for r in "${rows[@]}"; do printf '\n%s' "$r"; done
+for r in "${ROWS[@]}"; do printf '\n%s' "$r"; done
