@@ -1,13 +1,24 @@
 ## sbx-statusline
 
-Part of [`bmoffatt/sbx-kits`](https://github.com/bmoffatt/sbx-kits). My Claude Code statusline: directory, git
-branch, model, context window, cost, and 5h/7d rate-limit gauges. It ships two ways, both using the same script:
+Part of [`bmoffatt/sbx-kits`](https://github.com/bmoffatt/sbx-kits). My Claude Code statusline, on two lines:
+directory, git branch and session lines changed (`+N/-N`) on the first; model, context window, memory and load, cost, and 5h/7d rate-limit gauges on
+the second. It ships two ways, both using the same script:
 
 - [Claude Code plugin](#claude-code-plugin-host) for Claude Code running directly on your machine
 - [sbx kit](#sbx-claude-sandbox-kit) for Docker sandboxes
 
 A leading icon shows where Claude is running: apple on the macOS host, whale plus the sandbox name inside a sandbox,
 penguin on other Linux.
+
+The line adapts to the terminal width. Claude Code runs the script without a terminal, so it finds the width by walking
+up its parent processes to the first one attached to a tty and asking that terminal (`STATUSLINE_COLS` overrides, and
+`MARGIN` in the script sets the slack at the right edge). When the full line doesn't fit, line 1 sheds detail in this
+order: `wt:name` becomes `wt`, a long branch is cut with `…`, the sandbox name goes, then branch and directory shrink
+further. Line 2 wraps onto extra rows instead of dropping anything. On a wide terminal it is two lines, as above.
+
+Memory comes from the cgroup v2 limit when there is one, else `/proc/meminfo` (used = total minus available). On macOS
+it comes from `sysctl hw.memsize` and `vm_stat`, with used computed the way Activity Monitor does (app memory plus
+wired plus compressed). Load is the 1-minute average. If a source is missing, that part of the segment is left out.
 
 ### Claude Code plugin (host)
 

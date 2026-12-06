@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Claude Code statusline.
-# Reads the session JSON on stdin and renders a single line.
+# Reads the session JSON on stdin and renders two lines:
+#   line 1: OS icon, directory, git branch, lines +/-, worktree, PR
+#   line 2: model, context, memory/load, cost, rate limits
+# Both adapt to the terminal width: line 1 sheds detail and line 2 wraps onto
+# a third row only when it would not fit.
 # Glyphs: swap the glyph vars below if your font lacks them.
 set -uo pipefail
+shopt -s extglob   # vwidth() strips colour codes with an extglob pattern
 
+MARGIN=3          # columns left free at the right edge of the terminal
 BRANCH_GLYPH='⎇'
 SEP='│'
 BAR_FULL='█'      # rate-limit gauge, filled cell
@@ -101,7 +107,47 @@ fmt_left() { # seconds remaining -> "2h14m" / "18m"
   elif ((s >= 3600));  then printf '%dh%02dm' $((s/3600))  $((s%3600/60))
   else printf '%dm' $(( (s+59)/60 )); fi; }
 
-seg=()   # collected segments
+fmt_g() { # bytes -> "1.2" (GiB, one decimal)
+  local t=$(( ${1:-0} * 10 / 1073741824 ))
+  printf '%d.%d' $((t/10)) $((t%10)); }
+
+# ---- width ----------------------------------------------------------------
+# Claude Code runs this without a terminal of its own, so $COLUMNS is usually
+# unset and /dev/tty fails. Walk up the parent processes to the first one that
+# has a tty (Claude Code itself) and ask that terminal for its size.
+# STATUSLINE_COLS overrides, mostly for testing. Sets COLS (empty if unknown).
+term_cols() {
+  COLS=""
+  local v pid=$PPID ppid tty
+  for v in "${STATUSLINE_COLS:-}" "${COLUMNS:-}"; do
+    [[ $v =~ ^[0-9]+$ ]] && ((v > 0)) && { COLS=$v; return; }
+  done
+  for _ in 1 2 3 4 5 6; do
+    ((pid > 1)) || break
+    read -r ppid tty < <(ps -o ppid=,tty= -p "$pid" 2>/dev/null) || break
+    if [[ -n "$tty" && "$tty" != "?" && "$tty" != "??" && -e "/dev/$tty" ]]; then
+      read -r _ v < <(stty size <"/dev/$tty" 2>/dev/null)
+      [[ $v =~ ^[0-9]+$ ]] && COLS=$v
+      return
+    fi
+    pid=$ppid
+  done
+}
+
+# Visible width of a string that carries colour codes -> REPLY. Known multibyte
+# glyphs are swapped for one placeholder per cell, so the count is right even
+# when the locale is C and ${#s} would count bytes.
+vwidth() {
+  local s=$1
+  s=${s//$'\033'\[+([0-9;])m/}
+  s=${s//"⚡"/xx}   # emoji presentation, two cells
+  s=${s//@("$BRANCH_GLYPH"|"$SEP"|"$BAR_FULL"|"$BAR_EMPTY"|"$RESET_GLYPH"|"…"|"$OS_MAC"|"$OS_LINUX"|"$OS_SANDBOX")/x}
+  REPLY=${#s}
+}
+
+trunc() { T=$1; (($2 < ${#T})) && T="${T:0:$2-1}…"; }   # trunc STR MAX -> $T
+
+seg=()   # line 2 segments (line 1 is the OS/directory/git line, built below)
 
 # ---- OS symbol: tells the macOS host from the Linux sandbox at a glance ----
 if [[ "${IS_SANDBOX:-}" == "1" ]]; then
@@ -114,23 +160,52 @@ else
   esac
 fi
 
+host_seg=""
 if [[ "${IS_SANDBOX:-}" == "1" ]]; then   # sandbox name, right after the whale
   host="${HOSTNAME:-$(hostname 2>/dev/null)}"
-  os+=" ${GRAY}(${host%%.*})${R}"
+  host_seg=" ${GRAY}(${host%%.*})${R}"
 fi
 
-# ---- OS + directory + git -------------------------------------------------
+# ---- line 1: OS + directory + git -----------------------------------------
 dir="${CWD##*/}"; [[ -z "$dir" ]] && dir="/"
-d="${os} ${BLUE}${dir}${R}"
+br=""; dirty=""
 if br=$(git -C "$CWD" symbolic-ref --quiet --short HEAD 2>/dev/null) \
   || br=$(git -C "$CWD" rev-parse --short HEAD 2>/dev/null); then
-  dirty=""
   [[ -n $(git -C "$CWD" status --porcelain --untracked-files=no 2>/dev/null | head -c1) ]] && dirty="${YELLOW}*${R}"
-  d+=" ${D}${GRAY}${BRANCH_GLYPH}${R} ${PINK}${br}${R}${dirty}"
 fi
-[[ -n "$WORKTREE" ]] && d+=" ${D}${GRAY}wt:${WORKTREE}${R}"
-[[ -n "$PR" ]] && d+=" ${D}${GRAY}#${PR}${R}"
-seg+=("$d")
+
+# build_line1 WT HOST BMAX DMAX -> $L1, rebuilt smaller when the terminal is narrow.
+#   WT:   2 shows "wt:name", 1 just "wt", 0 nothing
+#   HOST: 1 shows the sandbox name
+#   BMAX/DMAX: longest branch / directory name before it is cut with an ellipsis
+build_line1() {
+  local l="$os"
+  (($2)) && l+="$host_seg"
+  trunc "$dir" "$4"; l+=" ${BLUE}${T}${R}"
+  if [[ -n "$br" ]]; then
+    trunc "$br" "$3"; l+=" ${D}${GRAY}${BRANCH_GLYPH}${R} ${PINK}${T}${R}${dirty}"
+  fi
+  # lines changed this session, kept beside the branch they landed on
+  if ((ADDED > 0 || REMOVED > 0)); then
+    l+=" ${GREEN}+${ADDED}${R}${D}/${R}${RED}-${REMOVED}${R}"
+  fi
+  if [[ -n "$WORKTREE" ]]; then
+    (($1 == 2)) && l+=" ${D}${GRAY}wt:${WORKTREE}${R}"
+    (($1 == 1)) && l+=" ${D}${GRAY}wt${R}"
+  fi
+  [[ -n "$PR" ]] && l+=" ${D}${GRAY}#${PR}${R}"
+  L1=$l
+}
+
+# Usable width, then the first (fullest) form of line 1 that fits. The steps
+# give up the least useful detail first: the worktree name, then the tail of a
+# long branch, then the sandbox name, then more of the branch and directory.
+term_cols
+W=999; [[ -n "$COLS" ]] && W=$((COLS - MARGIN))
+for lv in "2 1 999 999" "1 1 999 999" "1 1 16 999" "1 0 16 999" "1 0 12 14" "0 0 12 14"; do
+  build_line1 $lv; vwidth "$L1"; ((REPLY <= W)) && break
+done
+line1=$L1
 
 # ---- model / effort / mode ------------------------------------------------
 m="${CYAN}${B}${MODEL}${R}"
@@ -147,12 +222,64 @@ if [[ -n "$CTXPCT" && "$CTXMAX" -gt 0 ]]; then
   seg+=("${D}${GRAY}ctx${R} ${hc}${CTXPCT}%${R} ${D}${GRAY}$(fmt_k "$CTXTOK")/$(fmt_k "$CTXMAX")${R}")
 fi
 
-# ---- cost / duration / diff ----------------------------------------------
-cst="${TAN}\$$(printf '%.2f' "$COST")${R} ${D}${GRAY}$(fmt_dur "$DURMS")${R}"
-if ((ADDED > 0 || REMOVED > 0)); then
-  cst+=" ${GREEN}+${ADDED}${R}${D}/${R}${RED}-${REMOVED}${R}"
+# ---- memory / load --------------------------------------------------------
+# Memory prefers the cgroup v2 figures (what the sandbox was allocated), then
+# falls back to /proc/meminfo, where used = total - available. A cgroup with no
+# limit ("max") borrows the machine total. Neither exists on macOS, which has its
+# own source (sysctl and vm_stat) in the load block below.
+mem_used=""; mem_max=""
+if [[ -r /sys/fs/cgroup/memory.current ]]; then
+  read -r mem_used < /sys/fs/cgroup/memory.current 2>/dev/null
+  read -r mem_max < /sys/fs/cgroup/memory.max 2>/dev/null
 fi
-seg+=("$cst")
+if [[ ! $mem_used =~ ^[0-9]+$ || ! $mem_max =~ ^[0-9]+$ ]] && [[ -r /proc/meminfo ]]; then
+  mt=""; ma=""
+  while read -r k v _; do
+    case $k in MemTotal:) mt=$((v * 1024)) ;; MemAvailable:) ma=$((v * 1024)) ;; esac
+  done < /proc/meminfo
+  if [[ -n "$mt" && -n "$ma" ]]; then
+    [[ $mem_used =~ ^[0-9]+$ ]] || mem_used=$((mt - ma))
+    [[ $mem_max =~ ^[0-9]+$ ]] || mem_max=$mt
+  fi
+fi
+
+load=""
+if [[ -r /proc/loadavg ]]; then
+  read -r load _ < /proc/loadavg
+elif [[ "$OSTYPE" == darwin* ]]; then
+  # One sysctl call gives total memory and load ("{ 1.23 1.45 1.50 }").
+  { read -r mem_max; read -r _ load _; } < <(sysctl -n hw.memsize vm.loadavg 2>/dev/null)
+  # Used follows Activity Monitor: app memory (anonymous - purgeable) + wired + compressed.
+  if [[ $mem_max =~ ^[0-9]+$ ]]; then
+    ps=""; an=0; pg=0; wr=0; cp=0
+    re='page size of ([0-9]+)'
+    while IFS= read -r line; do
+      n=${line##*:}; n=${n//[^0-9]/}
+      case $line in
+        "Mach Virtual"*) [[ $line =~ $re ]] && ps=${BASH_REMATCH[1]} ;;
+        "Anonymous pages:"*) an=${n:-0} ;;
+        "Pages purgeable:"*) pg=${n:-0} ;;
+        "Pages wired down:"*) wr=${n:-0} ;;
+        "Pages occupied by compressor:"*) cp=${n:-0} ;;
+      esac
+    done < <(vm_stat 2>/dev/null)
+    [[ -n "$ps" ]] && mem_used=$(( (an - pg + wr + cp) * ps ))
+  fi
+fi
+
+sys=""
+if [[ $mem_used =~ ^[0-9]+$ && $mem_max =~ ^[0-9]+$ ]] && ((mem_max > 0)); then
+  hc=$(heat $((mem_used * 100 / mem_max)))
+  sys="${D}${GRAY}mem${R} ${hc}$(fmt_g "$mem_used")${R}${D}${GRAY}/$(fmt_g "$mem_max")G${R}"
+fi
+if [[ "$load" =~ ^[0-9.]+$ ]]; then
+  [[ -n "$sys" ]] && sys+="  "
+  sys+="${D}${GRAY}load${R} ${load}"
+fi
+[[ -n "$sys" ]] && seg+=("$sys")
+
+# ---- cost / duration ------------------------------------------------------
+seg+=("${TAN}\$$(printf '%.2f' "$COST")${R} ${D}${GRAY}$(fmt_dur "$DURMS")${R}")
 
 # ---- rate limits ----------------------------------------------------------
 now=$(date +%s)
@@ -172,9 +299,20 @@ done
 [[ -n "$lim" ]] && seg+=("$lim")
 
 # ---- join -----------------------------------------------------------------
-out=""
+# Pack the segments onto as few rows as fit: one row when the terminal is wide
+# enough, wrapping to more when it is not. Nothing is dropped.
+rows=(); cur=""; curw=0
 for s in "${seg[@]}"; do
-  [[ -n "$out" ]] && out+=" ${D}${GRAY}${SEP}${R} "
-  out+="$s"
+  vwidth "$s"; w=$REPLY
+  if [[ -z "$cur" ]]; then
+    cur=$s; curw=$w
+  elif ((curw + 3 + w <= W)); then   # 3 = " │ "
+    cur+=" ${D}${GRAY}${SEP}${R} ${s}"; curw=$((curw + 3 + w))
+  else
+    rows+=("$cur"); cur=$s; curw=$w
+  fi
 done
-printf '%s' "$out"
+[[ -n "$cur" ]] && rows+=("$cur")
+
+printf '%s' "$line1"
+for r in "${rows[@]}"; do printf '\n%s' "$r"; done
