@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Start the Rex server for this account (the startup hook runs it as agent).
+# `rex server start` is idempotent, so a sandbox restart, or a run by hand, is
+# safe. There is no systemd in the sandbox, so nothing else would start it.
+#
+# The server listens on a unix socket under $XDG_RUNTIME_DIR/rex, which is
+# where the Rex app's `rex -S ... __internal dial-stdio` looks, so pin it to
+# /run/user/<uid>. sbx sets that directory up today; create it if some day it
+# doesn't. SBX_REX_RUNTIME_DIR is for the tests.
+set -eu
+
+uid=$(id -u)
+dir=${SBX_REX_RUNTIME_DIR:-/run/user/$uid}
+if [ ! -d "$dir" ]; then
+  sudo install -d -m 0700 -o "$uid" -g "$(id -g)" "$dir"
+fi
+
+export XDG_RUNTIME_DIR=$dir
+exec rex server start

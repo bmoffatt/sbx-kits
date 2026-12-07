@@ -1,0 +1,101 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: sbx rex
+description: The Rex CLI, and a Rex server running for the agent account, ready for the Rex app to attach
+# The published tag (alongside :latest). Bump it when the Rex version, the
+# scripts or the declarations change.
+version: "0.1.0"
+sourceUrl: https://github.com/bmoffatt/sbx-kits/tree/main/kits/rex
+
+# Rex is installed as its Debian package, from a copy of one pinned version
+# that ships in the image (see sbx-rex.dockerfile), so creating the sandbox
+# reaches none of Rex's hosts. Rex's apt source, keyring and pin are installed
+# too, so `sudo apt update && sudo apt upgrade` work (once pkgs.superlogical.com
+# and dl.superlogical.com are allowed) and move Rex past the pin. The server
+# listens on a unix socket (/run/user/<uid>/rex/server.sock) and nowhere else;
+# the Rex app reaches the sandbox over ssh (`sbx setup ssh` on the host, then
+# ssh://<sandbox-name>.sbx). See the README.
+#
+#   sbx run claude --kit docker.io/bmoffatt/sbx-rex:latest
+
+# met or not, this orders the hooks below after the claude kit's
+integrates: ["claude"]
+
+capabilities:
+  # Only `apt update` / `apt upgrade` reach the network, and a person or an agent
+  # runs those, so the hosts are runtime, none install: the install hooks below
+  # are offline (dpkg -i of the shipped .deb, rex skill setup) and the build
+  # fetched the .deb, which a sandbox's policy does not govern. pkgs answers
+  # with a redirect to dl, which serves the index and the packages; both are
+  # needed. Not listed: blob.superlogical.com, which only Rex's `--tarball`
+  # install and release API use, and nothing here does. The base's own apt
+  # sources (deb.debian.org, dhi.io) are the base's to declare; `apt update`
+  # refreshes them too and fails if any one can't be reached.
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow: [pkgs.superlogical.com, dl.superlogical.com]
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        # dpkg -i, not apt: offline, and apt would only fetch the same file.
+        # Runs the package's own scripts (they create the system `rex` account,
+        # which only Rex's systemd units use). The copy is deleted after, it is
+        # 15 MB the package already holds. Root, or sudo for a hook that runs as
+        # agent.
+        - description: Install the pinned Rex package
+          command: |
+            set -e
+            SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
+            $SUDO dpkg -i /usr/share/sbx-rex/rex_*.deb
+            $SUDO rm -rf /usr/share/sbx-rex
+        # `rex skill setup` adds Rex's skill to ~/.claude/skills and a
+        # session-start hook to ~/.claude/settings.json (merged, the rest of the
+        # file is kept; the claude kits write it too, so this kit can't ship it).
+        # An install hook, not a startup one: a startup hook runs detached,
+        # concurrently with the session, and Claude Code reads settings.json when
+        # it starts. Idempotent, and it needs no server. ~/.claude/skills can be
+        # the host's shared skills mount, so this writes to the host's too.
+        # Optional, so a failure is a warning rather than a failed sandbox.
+        - description: Rex's skill and session-start hook for Claude Code
+          user: agent
+          command: |
+            rex skill setup || echo "sbx-rex: rex skill setup failed; continuing without Rex's skill" >&2
+      # No systemd here, so `rex server start` (idempotent, runs as agent,
+      # unix socket only, no network listener) on every start of the sandbox.
+      #
+      # A hook's environment is deny-by-default, and the Rex server is a
+      # long-lived process whose panes inherit the server's environment, not the
+      # client's (checked: a server started with a bare environment gives its
+      # panes no proxy or CA variables, so nothing in a pane could reach the
+      # network). So the variables the sandbox's own shells carry are named here,
+      # to pass through to every pane: the proxy and CA bundle, the sandbox's
+      # identity (the rules kit's gh-claude reads IS_SANDBOX), and gh/git's
+      # proxy-managed credentials. One that isn't set is simply absent.
+      startup:
+        - description: Start the Rex server
+          user: agent
+          command: sbx-rex-start
+          env:
+            - HTTP_PROXY
+            - HTTPS_PROXY
+            - NO_PROXY
+            - http_proxy
+            - https_proxy
+            - no_proxy
+            - SSL_CERT_FILE
+            - REQUESTS_CA_BUNDLE
+            - NODE_EXTRA_CA_CERTS
+            - NODE_USE_ENV_PROXY
+            - JAVA_TOOL_OPTIONS
+            - IS_SANDBOX
+            - SANDBOX_NAME
+            - SANDBOX_ID
+            - SANDBOX_VM_ID
+            - SBX_AGENT
+            - GH_TOKEN
+            - GIT_CONFIG_COUNT
+            - GIT_CONFIG_KEY_0
+            - GIT_CONFIG_VALUE_0

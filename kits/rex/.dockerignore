@@ -1,0 +1,4 @@
+# The kit's build context is this directory (kits/rex). Only files/ is copied
+# into the overlay; keep the docs and tests out of the context.
+README.md
+tests
