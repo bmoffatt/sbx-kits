@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Stands in for an agent binary (claude, codex) on PATH, so `sbx run <agent>`
+# starts the agent in the Rex server instead of bare: it is a Rex session, so it
+# outlives this terminal and shows in the Rex app (and `rex ls`) for anyone who
+# attaches. Rex has no terminal client, so this terminal only waits for it,
+# prints where it is, and exits with the agent's exit status; Ctrl-C leaves it
+# running. The links /opt/sbx-rex/bin/<agent> point at this file, and the
+# install hook puts that directory first on PATH for sbx's launch shell through
+# BASH_ENV. The real binary runs directly when there is no terminal (headless
+# runs, hooks), inside Rex already (REX_BLOCK is set: teammates, a subagent, a
+# shell in a pane), with SBX_REX_OFF=1, or when the server can't be started.
+agent=${0##*/}
+dir=$(cd "${0%/*}" && pwd -P)
+real=
+while IFS= read -r -d: p; do
+  # compared as physical paths, so a PATH entry spelled another way (a symlink,
+  # a `..`) can't make the shim its own "real" binary and exec itself forever
+  [[ -n $p && -x $p/$agent && $(cd "$p" 2>/dev/null && pwd -P) != "$dir" ]] && { real=$p/$agent; break; }
+done <<<"$PATH:"
+[[ -n $real ]] || { echo "$agent: not found on PATH (besides this shim)" >&2; exit 127; }
+if [[ -n ${REX_BLOCK:-} || ${SBX_REX_OFF:-} == 1 ]] || ! [[ -t 0 && -t 1 ]]; then
+  exec "$real" "$@"
+fi
+if ! command -v rex >/dev/null || ! sbx-rex-start >/dev/null 2>&1; then
+  echo "$agent: the Rex server did not start; running without it" >&2
+  exec "$real" "$@"
+fi
+export XDG_RUNTIME_DIR=${SBX_REX_RUNTIME_DIR:-/run/user/$(id -u)}
+
+# the same launch (the command and the directory) as one still running, which
+# sbx's own always is on a plain `sbx run --name NAME`, only waits on it; a
+# different one (a prompt, --worktree, --continue, from `sbx run --name NAME --
+# ARGS`) starts another session, so a reattach can start more work beside what
+# is there.
+want=$(printf '%q ' "$PWD" "$real" "$@")
+state=${XDG_STATE_HOME:-$HOME/.local/state}/sbx-rex
+key=$(printf '%s' "$want" | cksum | cut -d' ' -f1)
+block=
+session=
+if [[ -r $state/$key ]]; then
+  read -r block session <"$state/$key" || true
+  rex block inspect "$block" >/dev/null 2>&1 || block=
+fi
+
+if [[ -z $block ]]; then
+  # a Rex terminal's environment is the server's, not this shell's, and this is
+  # the environment sbx launched the agent with (its credentials, proxy and
+  # sandbox variables), so hand it over. Rex keeps these with the terminal.
+  # TERM is the Rex terminal's own (xterm-rex).
+  envargs=()
+  while IFS= read -r -d '' kv; do
+    n=${kv%%=*}
+    [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    case $n in TERM | SHLVL | PWD | OLDPWD | _ | REX_*) continue ;; esac
+    envargs+=(--env "$n")
+  done < <(env -0)
+  json=$(rex new "$agent" --cwd "$PWD" --shell=none "${envargs[@]}" --json -- "$real" "$@" 2>&1 | tr -d ' \n')
+  session=$(sed -n 's/.*"session_id":"\([^"]*\)".*/\1/p' <<<"$json")
+  block=$(sed -n 's/.*"block_ids":\["\([^"]*\)".*/\1/p' <<<"$json")
+  if [[ -z $block || -z $session ]]; then
+    echo "$agent: could not start it in Rex ($json); running without it" >&2
+    exec "$real" "$@"
+  fi
+  mkdir -p "$state" && printf '%s %s\n' "$block" "$session" >"$state/$key"
+  echo "$agent is running in Rex (session $session)."
+else
+  echo "$agent is already running in Rex (session $session)."
+fi
+echo "Attach with the Rex app; this terminal waits for it, and Ctrl-C leaves it running."
+
+# (rex wait reports a nonzero exit of the agent as an error; the status is what counts)
+rex wait "$block" 2>/dev/null
+rc=$?
+if ((rc == 130)); then
+  echo "Left running in Rex."
+  exit 130
+fi
+((rc == 0)) || echo "$agent exited with status $rc."
+# the agent has exited: drop the record, and the session if nothing else is in it
+rm -f "$state/$key"
+[[ $(rex block ls -s "$session" 2>/dev/null | wc -l) -le 1 ]] && rex kill "$session" >/dev/null 2>&1
+exit "$rc"

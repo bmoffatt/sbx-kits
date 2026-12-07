@@ -132,6 +132,112 @@ grep -q "XDG_RUNTIME_DIR=$SBX_REX_RUNTIME_DIR\$" "$FAKE/calls" && ok "a differen
 rc=$(FAKE_REX_RC=3 run)
 [ "$rc" = 3 ] && ok "a failing rex server start fails the hook" || bad "a failing rex server start fails the hook" "rc=$rc"
 
+
+# --- sbx-rex-shim ------------------------------------------------------------
+# The shim needs a terminal, so it runs under a pty (python3). rex is faked: it
+# logs its calls, `new` prints the JSON the real one does, `block inspect` says a
+# block is live while $FAKE/live-<block> exists, and `wait` returns FAKE_WAIT_RC.
+SHIM_DIR="$kit/files/opt/sbx-rex/bin"
+SH="$tmp/shim"
+mkdir -p "$SH/bin" "$SH/home"
+cat >"$SH/bin/rex" <<'EOF2'
+#!/usr/bin/env bash
+echo "rex $*" >>"$SH/calls"
+case $1 in
+  new)
+    n=$(($(cat "$SH/n" 2>/dev/null || echo 0) + 1)); echo $n >"$SH/n"
+    # what the new terminal would be given from this environment
+    env | sort >"$SH/new-env"
+    touch "$SH/live-block:$n"
+    printf '{\n  "session_id": "session:s%s",\n  "initial_windows": [\n    {\n      "window_id": "window:w%s",\n      "block_ids": [\n        "block:%s"\n      ]\n    }\n  ]\n}\n' $n $n $n ;;
+  block)
+    case $2 in
+      inspect) [ -e "$SH/live-$3" ] ;;
+      ls) echo "WINDOW ID"; [ -n "${FAKE_OTHER_WINDOWS:-}" ] && echo "1 abc" ;;
+    esac ;;
+  # 130: the waiter was interrupted, the agent still runs; otherwise it has exited
+  wait) [ "${FAKE_WAIT_RC:-0}" = 130 ] || rm -f "$SH/live-$2"; exit "${FAKE_WAIT_RC:-0}" ;;
+  kill) ;;
+esac
+EOF2
+cat >"$SH/bin/sbx-rex-start" <<'EOF2'
+#!/usr/bin/env bash
+echo "sbx-rex-start" >>"$SH/calls"
+[ -z "${FAKE_NO_SERVER:-}" ]
+EOF2
+cat >"$SH/bin/claude" <<'EOF2'
+#!/usr/bin/env bash
+echo "REAL claude $*" >>"$SH/calls"
+EOF2
+chmod +x "$SH/bin/"*
+cat >"$SH/pty.py" <<'EOF2'
+import os, pty, sys
+rc = pty.spawn(sys.argv[1:])
+sys.exit(os.waitstatus_to_exitcode(rc) if rc >= 0 else 1)
+EOF2
+export SH
+shimrun() { # [VAR=val ...] -- args ; runs the shim as `claude` under a pty
+  : >"$SH/calls"
+  (
+    export HOME="$SH/home" XDG_STATE_HOME="$SH/state" XDG_RUNTIME_DIR="$SH/xdg" SHIM_PROBE=from-launch
+    export PATH="$SHIM_DIR:$SH/bin:$PATH"
+    while [ "$1" != -- ]; do export "$1"; shift; done
+    shift
+    python3 -I "$SH/pty.py" claude "$@" >"$SH/out" 2>&1
+  )
+  echo $?
+}
+sc() { grep -c -- "$1" "$SH/calls"; }
+
+if command -v python3 >/dev/null; then
+  rc=$(shimrun FAKE_WAIT_RC=130 -- --a "b c")
+  [ "$rc" = 130 ] && [ "$(sc '^rex new claude ')" = 1 ] && [ "$(sc '^REAL')" = 0 ] &&
+    ok "a launch from a terminal starts the agent in a Rex session" ||
+    bad "a launch from a terminal starts the agent in a Rex session" "rc=$rc" "$(cat "$SH/calls")"
+  grep -q "^rex new claude --cwd $PWD --shell=none .*--json -- $SH/bin/claude --a b c\$" "$SH/calls" &&
+    ok "  in the launch directory, the real binary, its arguments intact" ||
+    bad "  in the launch directory, the real binary, its arguments intact" "$(grep '^rex new' "$SH/calls")"
+  grep -q -- '--env SHIM_PROBE' "$SH/calls" && ok "  with the launch environment handed over" || bad "  with the launch environment handed over"
+  ! grep -qE -- '--env (TERM|PWD|SHLVL|OLDPWD|_|REX_[A-Z]*)( |$)' "$SH/calls" && ok "  but not TERM, PWD, SHLVL or REX_*" || bad "  but not TERM, PWD, SHLVL or REX_*"
+  grep -q "Rex (session session:s1)" "$SH/out" && ok "  and says where it is" || bad "  and says where it is" "$(cat "$SH/out")"
+
+  # the block from the first run is still live: the same launch only waits on it
+  rc=$(shimrun FAKE_WAIT_RC=130 -- --a "b c")
+  [ "$(sc '^rex new')" = 0 ] && [ "$(sc '^rex wait block:1')" = 1 ] && grep -q 'already running in Rex' "$SH/out" &&
+    ok "the same launch while it runs only waits on it" || bad "the same launch while it runs only waits on it" "$(cat "$SH/calls")"
+
+  rc=$(shimrun FAKE_WAIT_RC=130 -- --other)
+  [ "$(sc '^rex new')" = 1 ] && ok "a different command starts another session" || bad "a different command starts another session" "$(cat "$SH/calls")"
+
+  rm -f "$SH"/live-*
+  rc=$(shimrun FAKE_WAIT_RC=130 -- --a "b c")
+  [ "$(sc '^rex new')" = 1 ] && ok "a launch whose block has ended starts a fresh one" || bad "a launch whose block has ended starts a fresh one" "$(cat "$SH/calls")"
+
+  rc=$(shimrun FAKE_WAIT_RC=5 -- --x)
+  [ "$rc" = 5 ] && grep -q 'exited with status 5' "$SH/out" && ok "the shim exits with the agent's status" || bad "the shim exits with the agent's status" "rc=$rc"
+  [ "$(sc '^rex kill')" = 1 ] && ok "  and removes the session once it is empty" || bad "  and removes the session once it is empty" "$(cat "$SH/calls")"
+  rc=$(shimrun FAKE_WAIT_RC=0 FAKE_OTHER_WINDOWS=1 -- --y)
+  [ "$(sc '^rex kill')" = 0 ] && ok "  but not while something else is in it" || bad "  but not while something else is in it" "$(cat "$SH/calls")"
+  rc=$(shimrun FAKE_WAIT_RC=130 -- --z)
+  [ "$rc" = 130 ] && [ "$(sc '^rex kill')" = 0 ] && grep -q 'Left running' "$SH/out" && ok "Ctrl-C leaves it running (130, no kill)" || bad "Ctrl-C leaves it running (130, no kill)" "rc=$rc"
+
+  for how in "REX_BLOCK=block:x" "SBX_REX_OFF=1"; do
+    rc=$(shimrun "$how" -- --bare)
+    [ "$(sc '^REAL claude --bare')" = 1 ] && [ "$(sc '^rex ')" = 0 ] && ok "$how runs the agent directly" || bad "$how runs the agent directly" "$(cat "$SH/calls")"
+  done
+  rc=$(shimrun FAKE_NO_SERVER=1 -- --bare)
+  [ "$(sc '^REAL claude --bare')" = 1 ] && [ "$(sc '^rex new')" = 0 ] && grep -q 'did not start' "$SH/out" && ok "no server: runs the agent directly, and says so" || bad "no server: runs the agent directly, and says so" "$(cat "$SH/calls")"
+  : >"$SH/calls"
+  (export HOME="$SH/home" XDG_STATE_HOME="$SH/state" XDG_RUNTIME_DIR="$SH/xdg" PATH="$SHIM_DIR:$SH/bin:$PATH"; claude --notty </dev/null | cat >/dev/null)
+  [ "$(sc '^REAL claude --notty')" = 1 ] && [ "$(sc '^rex ')" = 0 ] && ok "without a terminal it runs the agent directly" || bad "without a terminal it runs the agent directly" "$(cat "$SH/calls")"
+  rc=$(shimrun SBX_REX_OFF=1 PATH="$SHIM_DIR/../bin:$SH/bin:$PATH" -- --dots)
+  [ "$(sc '^REAL claude --dots')" = 1 ] && ok "a PATH entry spelled with .. is still recognised as the shim" || bad "a PATH entry spelled with .. is still recognised as the shim" "$(cat "$SH/calls")"
+  [ "$(readlink "$SHIM_DIR/claude")" = sbx-rex-shim ] && [ "$(readlink "$SHIM_DIR/codex")" = sbx-rex-shim ] && ok "claude and codex are links to the shim" || bad "claude and codex are links to the shim"
+else
+  echo "skip the shim tests (no python3)"
+fi
+grep -q '/opt/sbx-rex/bin' "$YAML" && ok "install hook puts the shims first on PATH" || bad "install hook puts the shims first on PATH"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

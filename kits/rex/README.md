@@ -8,10 +8,13 @@ Part of [`bmoffatt/sbx-kits`](https://github.com/bmoffatt/sbx-kits). A mixin tha
 sbx run claude --kit docker.io/bmoffatt/sbx-rex:latest --name my-project
 ```
 
+`sbx run claude` (or `codex`) starts the agent **in the Rex server**, as a Rex session, so it keeps running when the terminal goes away and shows in the Rex app for anyone who attaches. Rex has no terminal client of its own, so the `sbx run` terminal just says where the agent is and waits for it, exiting with the agent's exit status; Ctrl-C leaves it running. Running the same `sbx run --name my-project` again attaches to the same session instead of starting a second agent, while `sbx run --name my-project -- "summarise the open PRs"` (a different command) starts another session beside it. Shims in `/opt/sbx-rex/bin` do this (below), and only for the launch sbx makes: the agent runs directly with no terminal (headless runs, hooks), inside Rex already (teammates, subagents, a shell in a pane), or with `SBX_REX_OFF=1`.
+
 Check the server from inside the sandbox:
 
 ``` sh
 rex server status
+rex ls
 ```
 
 ### Attaching the Rex app
@@ -29,6 +32,7 @@ The server has no network listener. It is on a unix socket, `/run/user/1000/rex/
 - Rex's apt source (`/etc/apt/sources.list.d/rex.sources`, the `stable` channel), its signing keyring (`/etc/apt/keyrings/rex-archive-keyring.gpg`, pinned by sha256) and the apt pin that keeps Debian's unrelated `rex` (a Perl tool) from replacing it (`/etc/apt/preferences.d/rex`), the same three things Rex's `install.sh` sets up on Debian. So Rex is an ordinary installed package and `sudo apt update && sudo apt upgrade` move it past the pin.
 - `/usr/local/bin/sbx-rex-start`, run by the startup hook as `agent`: makes sure `/run/user/<uid>` exists, then `rex server start`. That is idempotent, so it runs on every start of the sandbox, which is how the server is back after a restart. The hook names the proxy, CA bundle, sandbox identity and `gh` credential variables in its `env:`, because a hook's environment is deny-by-default and the server's panes inherit the server's environment, not the client's: without them, nothing in a Rex pane could reach the network.
 - A network policy: the `runtime` phase allows `pkgs.superlogical.com` and `dl.superlogical.com` (the first redirects to the second, which serves the index and the packages), for `apt update`. Nothing at create reaches the network, so there is no `install` phase. `blob.superlogical.com` is left out: only Rex's `--tarball` install and release API use it. `apt update` also refreshes the base's own sources (`deb.debian.org`, `dhi.io`) and fails if any one can't be reached; those are the base's to allow.
+- `/opt/sbx-rex/bin/sbx-rex-shim`, linked as `claude` and `codex`, first on PATH for sbx's launch shell (the install hook adds `/opt/sbx-rex/bin` to `/etc/sandbox-persistent.sh`, which that shell sources; on an image without that file the agent simply starts bare). It runs the real binary with `rex new <agent> --shell=none`, in the launch directory, and hands it the environment sbx launched the agent with (its credentials, proxy and sandbox variables), because a Rex terminal otherwise gets the server's. If the server can't be started it runs the agent directly and says so. Once the agent exits it removes the session if nothing else is in it; after a Ctrl-C detach, the emptied session stays until you `rex kill` it. Like the tmux kit's shims, it claims the agent's launch, so use one or the other.
 - An install hook that runs `rex skill setup`, which adds Rex's skill to `~/.claude/skills` and a session-start hook to `~/.claude/settings.json` (merged, the rest of the file is kept). It runs at creation, before the session starts, because Claude Code reads `settings.json` when it starts. **`~/.claude/skills` can be your host's shared skills mount, so this writes to the host's skills too.** If it fails, the sandbox still starts, with a warning.
 
 ### Updating Rex

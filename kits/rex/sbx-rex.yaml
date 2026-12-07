@@ -51,6 +51,21 @@ capabilities:
             SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
             $SUDO dpkg -i /usr/share/sbx-rex/rex_*.deb
             $SUDO rm -rf /usr/share/sbx-rex
+        # `sbx run claude` (or codex) should land in the Rex server, where it is
+        # persistent and shows in the Rex app: shims named claude and codex sit
+        # first on PATH for sbx's launch shell and run the real binary as a Rex
+        # session (see files/opt/sbx-rex/bin/sbx-rex-shim). sbx launches the
+        # workload's agent under a bash that sources BASH_ENV
+        # (/etc/sandbox-persistent.sh on the DHI kits), and the shims go first on
+        # its PATH there; the links themselves ship in the overlay. On an image
+        # without that file there is nothing to put them on the path of, so the
+        # agent starts bare. Same mechanism as the tmux kit, which this isn't
+        # meant to be combined with: both would claim the agent's launch.
+        - description: agent shims first on PATH for sbx's launch shell
+          command: |
+            f=/etc/sandbox-persistent.sh
+            [ -f "$f" ] || exit 0
+            grep -q /opt/sbx-rex/bin "$f" || printf '%s\n' 'export PATH=/opt/sbx-rex/bin:$PATH' >> "$f"
         # `rex skill setup` adds Rex's skill to ~/.claude/skills and a
         # session-start hook to ~/.claude/settings.json (merged, the rest of the
         # file is kept; the claude kits write it too, so this kit can't ship it).
