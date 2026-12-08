@@ -33,6 +33,8 @@ EOF
 chmod +x "$FAKE/bin/gh"
 export PATH="$FAKE/bin:$PATH"
 
+# The banner hook exports these into any command that mentions gh-claude, this one included.
+unset GH_CLAUDE_TRANSCRIPT GH_CLAUDE_EFFORT
 export CLAUDE_CONFIG_DIR="$tmp/cfg" CLAUDE_CODE_SESSION_ID=sess CLAUDE_EFFORT=high
 export IS_SANDBOX=1 HOSTNAME=my-project.local
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
@@ -105,6 +107,11 @@ say "" "" "Looks good." "" ""
 run "surrounding blank lines trimmed" 0 "$F" pr review 12 --comment
 run "create passes its args" 0 "$F" pr create --title "a title" --draft
 called "create" "pr create --title a title --draft --body-file"
+run "create without --draft: added" 0 "$F" pr create --title "a title"
+called "create adds --draft" "pr create --title a title --draft --body-file"
+run "create -d: not doubled" 0 "$F" pr create -d -t t
+called "create -d" "pr create -d -t t --body-file"
+run "create --draft=false" 2 "$F" pr create --draft=false
 say "$B" "x" "$E"
 run "markers in the text" 2 "$F" pr comment 12
 say "" ""
@@ -178,6 +185,9 @@ cur ""
 want "$B" "$BANNER" "" "Updated." "" "$E"
 run "api POST, a reply" 0 "$F" api 'repos/{owner}/{repo}/pulls/12/comments/77/replies'
 called "api POST" "api repos/{owner}/{repo}/pulls/12/comments/77/replies -X POST --jq .html_url // .url // empty -F body=@"
+run "api opening a PR: draft=true added" 0 "$F" api repos/o/r/pulls -f title=t -f head=b -f base=main
+called "api PR draft" "api repos/o/r/pulls -X POST -f title=t -f head=b -f base=main -F draft=true"
+run "api opening a PR with draft=false" 2 "$F" api repos/o/r/pulls -F draft=false
 run "api with a body field" 2 "$F" api repos/o/r/issues/1/comments -f body=hi
 run "api --input" 2 "$F" api repos/o/r/issues/1/comments --input x.json
 run "api GET" 2 "$F" api repos/o/r/issues/1/comments -X GET
