@@ -9,7 +9,7 @@ Part of [`bmoffatt/sbx-kits`](https://github.com/bmoffatt/sbx-kits). Claude rule
 | --- | --- |
 | `collaborative-editing` | Re-read files before editing and prefer small targeted edits, since the user or other agents may be editing the same files concurrently. |
 | `full-urls` | Write links to GitHub issues and PRs (and other resources) as full URLs in what Claude says in the session, so they are clickable and copyable from a terminal. Text written for other destinations (PR bodies, commit messages, Slack) is unaffected. |
-| `github-banner` | Publish Claude's text on GitHub (PR descriptions, comments, reviews, and edits) through `gh-claude`, in a block headed by a banner with the model, effort and sandbox, and never touch the user's own text. |
+| `github-banner` | Publish Claude's text on GitHub (PR descriptions, comments, reviews, and edits) through `gh-claude`, in a block headed by a banner with the model, effort and sandbox, and never touch the user's own text. Pull requests are always opened as drafts. |
 
 ### gh-claude and the banner hook
 
@@ -31,9 +31,13 @@ The markers are HTML comments, so GitHub shows only the banner and the text. The
 - **Ownership is the block id**, the sandbox name, not the banner text. A new model or effort just updates the banner. A recreated sandbox with the same name keeps its block, and one with a new name adds its own.
 - **Damaged blocks** (a missing or duplicated marker) are refused, and Claude gives you the text to paste instead. Claude never edits text outside its block; when you ask it to, it hands you copy-paste. When an edit appends a new block because none is this sandbox's, gh-claude says so and names the other Claude blocks it left alone, so Claude can tell you.
 
-A `PreToolUse` hook (`files/home/.claude/hooks/require-github-banner.sh`) blocks `gh` commands that would post or edit text directly (`gh pr|issue create|comment`, `edit` and `pr review` with a body, `gh api` with a body) and tells Claude to use gh-claude. Reads like `--json body` or `--jq '{body: ...}'` pass. Text in quotes and heredocs is ignored, so writing a file that mentions those commands is fine. For commands that run gh-claude it also prefixes `export GH_CLAUDE_TRANSCRIPT=... GH_CLAUDE_EFFORT=...;` (via `updatedInput`), since only the hook can tell a sub-agent from its parent. It keeps Claude consistent; it isn't a security boundary: `curl`, scripts and MCP GitHub tools can still post. In the plugin the hook is registered through `hooks/hooks.json` and `scripts/sync.sh` copies gh-claude to `~/.claude/bin/`; in the sbx kit the overlay ships both and an install hook merges the hook into `~/.claude/settings.json`.
+A `PreToolUse` hook (`files/home/.claude/hooks/require-github-banner.sh`) blocks `gh` commands that would post or edit text directly (`gh pr|issue create|comment`, `edit` and `pr review` with a body, `gh api` with a body) and tells Claude to use gh-claude. Reads like `--json body` or `--jq '{body: ...}'` pass. Text in quotes and heredocs is ignored, so writing a file that mentions those commands is fine. For commands that run gh-claude it also prefixes `export GH_CLAUDE_TRANSCRIPT=... GH_CLAUDE_EFFORT=...;` (via `updatedInput`), since only the hook can tell a sub-agent from its parent. It keeps Claude consistent; it isn't a security boundary: `curl`, scripts and MCP GitHub tools can still post. In the plugin the hook is registered through `hooks/hooks.json` and `scripts/sync.sh` copies gh-claude to `~/.claude/bin/`; in the sbx kit the overlay ships both and an install hook merges the hooks into `~/.claude/settings.json`.
 
-Tests: `bash kits/rules/tests/gh-claude.test.sh` and `bash kits/rules/tests/require-github-banner.test.sh` (need `jq`; `gh` is faked).
+### Draft pull requests only
+
+Pull requests are only ever opened as drafts. gh-claude adds `--draft` to `pr create` (and `-F draft=true` to `api repos/OWNER/REPO/pulls`), and refuses `--draft=false`. A second `PreToolUse` hook (`files/home/.claude/hooks/require-draft-pr.sh`) blocks the other ways of opening one ready for review: `gh pr create` without `--draft`, `gh api` POST to `.../pulls` without `draft=true`, and a GraphQL `createPullRequest` without `draft: true`. `gh pr ready` is left alone, so Claude can still mark a PR ready when you ask. Like the banner hook it keeps Claude consistent; it isn't a security boundary.
+
+Tests: `bash kits/rules/tests/gh-claude.test.sh`, `bash kits/rules/tests/require-github-banner.test.sh` and `bash kits/rules/tests/require-draft-pr.test.sh` (need `jq`; `gh` is faked).
 
 ### Claude Code plugin (host)
 
