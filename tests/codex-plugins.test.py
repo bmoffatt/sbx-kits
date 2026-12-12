@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install both plugins over loopback HTTP Git using the real Codex CLI.
+"""Install the plugins over loopback HTTP Git using the real Codex CLI.
 
 Requires codex, git, bash, jq, and Python 3.9+. Does not change the user's config,
 trust hooks, run an agent turn, or contact GitHub.
@@ -94,7 +94,7 @@ def main():
         remote.mkdir()
         home.mkdir()
         shutil.copytree(ROOT / ".agents", source / ".agents")
-        for kit in ("rules", "statusline"):
+        for kit in ("rules", "statusline", "tmux-pane-bell"):
             shutil.copytree(ROOT / "kits" / kit, source / "kits" / kit,
                             ignore=shutil.ignore_patterns("__pycache__"))
         git = ["git", "-C", str(source)]
@@ -120,11 +120,11 @@ def main():
             market = codex("plugin", "marketplace", "add", url, "--ref", "main")
             assert market["marketplaceName"] == "sbx-kits", market
             installed = {}
-            for name in ("sbx-rules", "sbx-statusline"):
+            for name in ("sbx-rules", "sbx-statusline", "sbx-tmux-pane-bell"):
                 plugin = codex("plugin", "add", name + "@sbx-kits")
                 installed[name] = Path(plugin["installedPath"])
             listed = codex("plugin", "list", "--marketplace", "sbx-kits")
-            assert len(listed["installed"]) == 2, listed
+            assert len(listed["installed"]) == 3, listed
             assert all(p["enabled"] for p in listed["installed"]), listed
 
             # Remove the source checkout: all entrypoints must work from cache.
@@ -150,9 +150,19 @@ def main():
             status = installed["sbx-statusline"]
             manifest = json.loads((status / ".codex-plugin/plugin.json").read_text())
             assert manifest["hooks"] == {"hooks": {}}, "Codex must not load Claude's default hooks"
+            bell = installed["sbx-tmux-pane-bell"]
+            bell_manifest = json.loads((bell / ".codex-plugin/plugin.json").read_text())
+            bell_hooks = json.loads((bell / bell_manifest["hooks"]).read_text())["hooks"]
+            assert bell_hooks["Stop"][0]["hooks"][0]["command"] == (
+                '"${PLUGIN_ROOT}/files/usr/local/bin/tmux-pane-bell"')
+            assert os.access(bell / "files/usr/local/bin/tmux-pane-bell", os.X_OK)
             # Do not expand variables or launch Python ourselves: Codex must
             # resolve the cached plugin's cwd/args and complete the handshake.
             with app_server(env, temp) as rpc:
+                hook_list = rpc("hooks/list", {"cwds": [str(temp)]})
+                bell_hook = next(h for h in hook_list["data"][0]["hooks"]
+                                 if h["pluginId"] == "sbx-tmux-pane-bell@sbx-kits")
+                assert bell_hook["eventName"] == "stop" and bell_hook["trustStatus"] == "untrusted"
                 inventory = rpc("mcpServerStatus/list", {})
                 provider = next(p for p in inventory["data"] if p.get("pluginId") == "sbx-statusline@sbx-kits")
                 assert not provider.get("toolsError"), provider

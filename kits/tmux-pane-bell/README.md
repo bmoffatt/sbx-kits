@@ -11,12 +11,14 @@ sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest \
 ```
 
 Use `sbx run codex` for Codex. The mixin adds a Claude `Notification`
-hook to `settings.json` and a Codex `Stop` hook to `hooks.json`, preserving
-other entries. In Codex, review and trust the new hook with `/hooks`.
+hook to `settings.json` and a managed Codex `Stop` hook to
+`/etc/codex/hooks.json`, preserving existing entries. Codex trusts the system
+hook automatically inside the sandbox.
 
 The tmux kit (version 0.1.2 or newer) loads the renderer automatically.
 A custom `pane-border-format` can use the per-pane `@bell` option to show
-its own alert style.
+its own alert style. If tmux runs on the host, load the renderer on the
+host to display alerts sent across the sandbox boundary.
 
 ## Local Claude and Codex
 

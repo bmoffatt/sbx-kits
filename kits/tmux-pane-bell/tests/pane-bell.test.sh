@@ -11,24 +11,40 @@ cleanup() {
 trap cleanup EXIT
 
 export HOME="$tmp/home" CODEX_HOME="$tmp/codex" CLAUDE_CONFIG_DIR="$tmp/claude"
-mkdir -p "$HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"
+mkdir -p "$HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$tmp/etc/codex"
 echo '{"hooks":{"Notification":[{"hooks":[{"type":"command","command":"existing-claude"}]}]},"theme":"auto"}' > "$CLAUDE_CONFIG_DIR/settings.json"
 echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"existing-codex"}]}]}}' > "$CODEX_HOME/hooks.json"
 echo 'notify = ["existing-notifier"]' > "$CODEX_HOME/config.toml"
-overlay="$kit/files/home/.local"
-install_hooks="$overlay/lib/tmux-pane-bell/install-hooks"
+system_hooks="$tmp/etc/codex/hooks.json"
+echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"existing-managed"}]}]}}' > "$system_hooks"
+rules_installer="$kit/../rules/scripts/install-codex-managed.sh"
+overlay="$kit/files/usr/local"
+install_hook="$overlay/lib/sbx-tmux-pane-bell/install-hook"
 bell="$overlay/bin/tmux-pane-bell"
 
-"$install_hooks"
+cp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$rules_installer" "$system_hooks"
+"$install_hook" "$system_hooks" Stop
 cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
-cp "$CODEX_HOME/hooks.json" "$tmp/codex.json"
-"$install_hooks"
+cp "$system_hooks" "$tmp/codex.json"
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$install_hook" "$system_hooks" Stop
+"$rules_installer" "$system_hooks"
 cmp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
-cmp "$CODEX_HOME/hooks.json" "$tmp/codex.json"
+cmp "$system_hooks" "$tmp/codex.json"
+cmp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
 jq -e '.theme == "auto" and [.hooks.Notification[].hooks[].command] ==
-    ["existing-claude", "\"$HOME/.local/bin/tmux-pane-bell\""]' "$tmp/claude.json"
-jq -e '[.hooks.Stop[].hooks[].command] ==
-    ["existing-codex", "\"$HOME/.local/bin/tmux-pane-bell\""]' "$tmp/codex.json"
+    ["existing-claude", "/usr/local/bin/tmux-pane-bell"]' "$tmp/claude.json"
+jq -e '.hooks.SessionStart[0].hooks[0].command == "existing-managed" and
+    .hooks.SessionStart[1].hooks[0].command ==
+      "PLUGIN_ROOT=/usr/local/lib/sbx-rules /bin/bash \"/usr/local/lib/sbx-rules/scripts/sync-codex.sh\"" and
+    [.hooks.Stop[].hooks[].command] == ["/usr/local/bin/tmux-pane-bell"] and
+    [.hooks.PreToolUse[].hooks[].command] == [
+      "/bin/bash \"/usr/local/lib/sbx-rules/files/home/.codex/hooks/require-github-banner.sh\"",
+      "/bin/bash \"/usr/local/lib/sbx-rules/files/home/.codex/hooks/require-draft-pr.sh\""
+    ]' "$system_hooks"
+[[ $(stat -c %a "$system_hooks") == 644 ]]
 grep -Fx 'notify = ["existing-notifier"]' "$CODEX_HOME/config.toml"
 
 "${server[@]}" -f /dev/null new-session -d -s test -n first

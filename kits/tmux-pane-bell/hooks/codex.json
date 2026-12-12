@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CODEX_PLUGIN_ROOT}/files/home/.local/bin/tmux-pane-bell\""
+            "command": "\"${PLUGIN_ROOT}/files/usr/local/bin/tmux-pane-bell\""
           }
         ]
       }

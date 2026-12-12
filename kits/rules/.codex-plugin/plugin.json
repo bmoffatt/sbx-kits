@@ -1,6 +1,6 @@
 {
   "name": "sbx-rules",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "GitHub attribution, owned text blocks, and draft pull requests for local Codex",
   "author": { "name": "Bryan Moffatt" },
   "homepage": "https://github.com/bmoffatt/sbx-kits/tree/main/kits/rules",
