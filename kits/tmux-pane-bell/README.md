@@ -1,0 +1,43 @@
+# tmux-pane-bell
+
+In a split tmux window, Claude notifications and completed Codex turns turn
+the originating pane's border label coral. Selecting the pane clears its alert.
+
+## Sandbox
+
+```sh
+sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest \
+  --kit docker.io/bmoffatt/sbx-tmux-pane-bell:latest --name my-project
+```
+
+Use `sbx run codex` for Codex. The mixin adds a Claude `Notification`
+hook to `settings.json` and a Codex `Stop` hook to `hooks.json`, preserving
+other entries. In Codex, review and trust the new hook with `/hooks`.
+
+The tmux kit (version 0.1.2 or newer) loads the renderer automatically.
+A custom `pane-border-format` can use the per-pane `@bell` option to show
+its own alert style.
+
+## Local Claude and Codex
+
+Install from the `bmoffatt/sbx-kits` marketplace:
+
+- Claude Code: `/plugin install sbx-tmux-pane-bell@sbx-kits`
+- Codex CLI: `codex plugin add sbx-tmux-pane-bell@sbx-kits`
+
+Restart the agent. In Codex, trust the plugin's hook with `/hooks`. If you
+previously registered the standalone script as a Claude hook or a Codex
+`notify` command, remove that registration to avoid duplicate alerts.
+
+If your tmux config already handles `@bell`, it can display these alerts.
+Otherwise, copy [the renderer](files/etc/tmux-pane-bell.conf) to
+`~/.config/tmux/tmux-pane-bell.conf` and add these lines to `~/.tmux.conf`:
+
+```tmux
+set -g pane-border-status top
+source-file ~/.config/tmux/tmux-pane-bell.conf
+```
+
+The helper marks the pane through its tmux socket when available. Across a
+sandbox boundary it can send an OSC title marker to the enclosing tmux pane
+if the terminal forwards it.

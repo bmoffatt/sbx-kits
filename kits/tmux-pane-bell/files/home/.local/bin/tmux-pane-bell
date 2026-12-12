@@ -1,0 +1,31 @@
+#!/bin/sh
+# Mark the pane running the agent, even if focus has moved elsewhere.
+if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&
+    tmux set-option -p -t "$TMUX_PANE" @bell 1 2>/dev/null; then
+    exit 0
+fi
+
+# A sandbox can lack the host tmux socket. Find the agent's pty even when
+# the hook has captured output and no controlling terminal of its own.
+pid=$PPID
+while [ "${pid:-0}" -gt 1 ]; do
+    tty=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d '[:space:]')
+    case $tty in
+        ''|'?'|'??'|'-') device=$(readlink "/proc/$pid/fd/0" 2>/dev/null) ;;
+        *) device=/dev/${tty#/dev/} ;;
+    esac
+    case $device in
+        /dev/pts/[0-9]*|/dev/tty*)
+            if [ -c "$device" ]; then
+                printf '\033]2;🔔 agent\033\\' 2>/dev/null > "$device"
+                exit 0
+            fi
+            ;;
+    esac
+    parent=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')
+    if [ -z "$parent" ]; then
+        parent=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null)
+    fi
+    pid=$parent
+done
+exit 0
