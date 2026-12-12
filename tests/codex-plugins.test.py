@@ -4,15 +4,18 @@
 Requires codex, git, bash, jq, and Python 3.9+. Does not change the user's config,
 trust hooks, run an agent turn, or contact GitHub.
 """
+from contextlib import contextmanager
 import functools
 import http.server
 import json
 import os
 from pathlib import Path
+import queue
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +30,60 @@ def run(args, **kwargs):
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+
+@contextmanager
+def app_server(env, cwd):
+    """Connect through Codex itself, including its MCP config and launch logic."""
+    with tempfile.TemporaryFile(mode="w+") as stderr:
+        process = subprocess.Popen(["codex", "app-server", "--stdio"], env=env, cwd=cwd,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=stderr, text=True, bufsize=1)
+        incoming = queue.Queue()
+
+        def read_messages():
+            for line in process.stdout:
+                incoming.put(json.loads(line))
+
+        reader = threading.Thread(target=read_messages, daemon=True)
+        reader.start()
+        request_id = 0
+
+        def rpc(method, params):
+            nonlocal request_id
+            request_id += 1
+            process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": request_id,
+                                            "method": method, "params": params}) + "\n")
+            process.stdin.flush()
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    reply = incoming.get(timeout=max(0, deadline - time.monotonic()))
+                except queue.Empty:
+                    raise TimeoutError(f"Codex app-server timed out on {method}") from None
+                if reply.get("id") == request_id:
+                    assert "error" not in reply, reply
+                    return reply["result"]
+
+        try:
+            rpc("initialize", {"clientInfo": {"name": "sbx-plugin-test", "version": "1.0"},
+                               "capabilities": {"experimentalApi": True}})
+            process.stdin.write('{"jsonrpc":"2.0","method":"initialized"}\n')
+            process.stdin.flush()
+            yield rpc
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            reader.join(timeout=1)
+            process.stdout.close()
 
 
 def main():
@@ -93,25 +150,23 @@ def main():
             status = installed["sbx-statusline"]
             manifest = json.loads((status / ".codex-plugin/plugin.json").read_text())
             assert manifest["hooks"] == {"hooks": {}}, "Codex must not load Claude's default hooks"
-            mcp = json.loads((status / manifest["mcpServers"]).read_text())["mcpServers"]["sbx-statusline"]
-            args = [arg.replace("${PLUGIN_ROOT}", str(status)) for arg in mcp["args"]]
-            requests = [
-                {"id": 1, "method": "initialize", "params": {}},
-                {"id": 2, "method": "tools/list"},
-                {"id": 3, "method": "resources/read", "params": {
-                    "uri": "ui://sbx-statusline/footer", "_meta": {
-                        "com.openai/codex-statusline-state": {
+            # Do not expand variables or launch Python ourselves: Codex must
+            # resolve the cached plugin's cwd/args and complete the handshake.
+            with app_server(env, temp) as rpc:
+                inventory = rpc("mcpServerStatus/list", {})
+                provider = next(p for p in inventory["data"] if p.get("pluginId") == "sbx-statusline@sbx-kits")
+                assert not provider.get("toolsError"), provider
+                assert provider["tools"]["statusline"]["title"] == "sbx statusline", provider
+                for model in ("Plugin model", "Another thread model"):
+                    resource = rpc("mcpServer/resource/read", {
+                        "server": provider["name"], "uri": "ui://sbx-statusline/footer",
+                        "_meta": {"com.openai/codex-statusline-state": {
                             "app": {"cli_version": "0.175.0"},
-                            "thread": {"model": {"display_name": "Plugin model"}}}}}},
-            ]
-            output = run([mcp["command"], *args], env=env, cwd=temp,
-                         input="\n".join(json.dumps(r) for r in requests) + "\n")
-            replies = [json.loads(line) for line in output.splitlines()]
-            assert replies[1]["result"]["tools"][0]["title"] == "sbx statusline"
-            tree = replies[2]["result"]["contents"][0]["text"]
-            assert json.loads(tree)["type"] == "col"
-            assert "Plugin model" in tree
-            print("Git marketplace installation, cached hooks, and cached MCP provider passed.")
+                            "thread": {"model": {"display_name": model}}}}})
+                    tree = resource["contents"][0]["text"]
+                    assert json.loads(tree)["type"] == "col"
+                    assert model in tree
+            print("Git installation, cached hooks, and Codex app-server MCP handshake/resource reads passed.")
         finally:
             server.shutdown()
             server.server_close()

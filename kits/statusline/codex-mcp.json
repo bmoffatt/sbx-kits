@@ -2,7 +2,8 @@
   "mcpServers": {
     "sbx-statusline": {
       "command": "python3",
-      "args": ["-u", "${PLUGIN_ROOT}/files/home/.codex/statusline.py"],
+      "args": ["-u", "files/home/.codex/statusline.py"],
+      "cwd": ".",
       "env_vars": ["IS_SANDBOX", "HOSTNAME"]
     }
   }

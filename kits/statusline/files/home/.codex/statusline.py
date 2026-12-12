@@ -257,7 +257,7 @@ def respond(method, params):
         return {
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {}, "resources": {}},
-            "serverInfo": {"name": "sbx-statusline", "version": "1.3.0"},
+            "serverInfo": {"name": "sbx-statusline", "version": "1.3.1"},
         }
     if method == "ping":
         return {}

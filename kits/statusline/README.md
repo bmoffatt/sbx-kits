@@ -41,7 +41,9 @@ codex plugin add sbx-statusline@sbx-kits
 codex features enable tui_extensions_statusline
 ```
 
-Use a ref containing the Codex manifests, or add the local repo path while testing unpublished changes. Restart the TUI, start a new conversation, and select **sbx statusline** in `/statusline` → **Choose a status line provider**. This route loads the provider directly from the plugin cache; it needs no separate `codex mcp add` or script-copy step. Requires Python 3.9+ on the app-server host. `IS_SANDBOX` and `HOSTNAME` are forwarded to the provider. The Codex manifest explicitly disables the kit's Claude `SessionStart` hook.
+Use a ref containing the Codex manifests, or add the local repo path while testing unpublished changes. Restart the TUI, start a new conversation, and select **sbx statusline** in `/statusline` → **Choose a status line provider**. This route loads the provider directly from the plugin cache; it needs no separate `codex mcp add` or script-copy step. Requires Python 3.9+ on the app-server host. `IS_SANDBOX` and `HOSTNAME` are forwarded to the provider. The Codex manifest explicitly disables the kit's Claude `SessionStart` hook. The MCP declaration uses `cwd: "."` (resolved against the plugin root) and a relative script path; this compatibility format does not expand `${PLUGIN_ROOT}` in its arguments.
+
+Version 1.3.1 fixes the plugin's MCP startup path. To update an installed Git marketplace copy, run `codex plugin marketplace upgrade sbx-kits` and `codex plugin add sbx-statusline@sbx-kits`, then restart the TUI. Before this PR is merged, the marketplace must track the `codex/local-plugins` branch.
 
 If switching from the direct installer below, run `codex mcp remove sbx-statusline` first to remove the standalone server and avoid duplicate providers. To uninstall the plugin, select the built-in footer and run `codex plugin remove sbx-statusline@sbx-kits`.
 

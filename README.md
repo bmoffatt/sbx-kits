@@ -60,7 +60,7 @@ Restart the TUI and choose **sbx statusline** in `/statusline` → **Choose a st
 
 Use either the plugin or direct-installer route. If switching from the direct installers, remove their three `sbx-rules` commands from `$CODEX_HOME/hooks.json` and run `codex mcp remove sbx-statusline` to prevent duplicate hooks/providers. The plugin's SessionStart hook keeps the same `gh-codex` wrapper path current.
 
-With Codex CLI installed, `python3 tests/codex-plugins.test.py` tests both plugins through a temporary Git server on loopback, using an isolated Codex home. It verifies cached hook and MCP entrypoints without the source checkout.
+With Codex CLI installed, `python3 tests/codex-plugins.test.py` tests both plugins through a temporary Git server on loopback, using an isolated Codex home. It verifies cached hooks without the source checkout, then starts the real Codex app server to check MCP startup, tool discovery, and footer resource reads.
 
 ### If you installed the plugin from `bmoffatt/sbx-statusline`
 
