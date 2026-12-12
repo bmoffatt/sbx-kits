@@ -24,18 +24,22 @@ bell="$overlay/bin/tmux-pane-bell"
 
 cp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
 "$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" PreToolUse AskUserQuestion
 "$rules_installer" "$system_hooks"
 "$install_hook" "$system_hooks" Stop
 cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
 cp "$system_hooks" "$tmp/codex.json"
 "$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" PreToolUse AskUserQuestion
 "$install_hook" "$system_hooks" Stop
 "$rules_installer" "$system_hooks"
 cmp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
 cmp "$system_hooks" "$tmp/codex.json"
 cmp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
 jq -e '.theme == "auto" and [.hooks.Notification[].hooks[].command] ==
-    ["existing-claude", "/usr/local/bin/tmux-pane-bell"]' "$tmp/claude.json"
+    ["existing-claude", "/usr/local/bin/tmux-pane-bell"] and
+    .hooks.PreToolUse == [{matcher: "AskUserQuestion", hooks: [{type: "command",
+      command: "/usr/local/bin/tmux-pane-bell"}]}]' "$tmp/claude.json"
 jq -e '.hooks.SessionStart[0].hooks[0].command == "existing-managed" and
     .hooks.SessionStart[1].hooks[0].command ==
       "PLUGIN_ROOT=/usr/local/lib/sbx-rules /bin/bash \"/usr/local/lib/sbx-rules/scripts/sync-codex.sh\"" and

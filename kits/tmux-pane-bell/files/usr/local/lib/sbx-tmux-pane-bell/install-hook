@@ -1,8 +1,11 @@
 #!/bin/sh
 set -eu
 
+# install-hook FILE EVENT [MATCHER]: add the tmux-pane-bell command hook for
+# EVENT (under MATCHER, when given) to FILE, keeping every other entry.
 file=$1
 event=$2
+matcher=${3:-}
 mkdir -p "$(dirname "$file")"
 input=/dev/null
 if [ -e "$file" ]; then
@@ -10,12 +13,16 @@ if [ -e "$file" ]; then
 fi
 tmp=$(mktemp "$file.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-jq -es --arg event "$event" --arg command '/usr/local/bin/tmux-pane-bell' '
+jq -es --arg event "$event" --arg matcher "$matcher" --arg command '/usr/local/bin/tmux-pane-bell' '
   if length == 0 then {} elif length == 1 then first else error("expected one JSON object") end
   | if type == "object" then . else error("expected a JSON object") end
-  | if any(.hooks[$event][]?.hooks[]?; .type == "command" and .command == $command)
+  | if any(.hooks[$event][]?; (.matcher // "") == $matcher
+        and any(.hooks[]?; .type == "command" and .command == $command))
     then .
-    else .hooks[$event] += [{hooks: [{type: "command", command: $command}]}]
+    else .hooks[$event] += [
+        (if $matcher == "" then {} else {matcher: $matcher} end)
+        + {hooks: [{type: "command", command: $command}]}
+      ]
     end
 ' "$input" > "$tmp"
 
