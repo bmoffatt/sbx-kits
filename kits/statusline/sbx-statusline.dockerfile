@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# An overlay carrying exactly one file: the statusline script the install hook
-# in sbx-statusline.yaml points settings.json at. The v2 kit shipped it through
+# An overlay carrying the Claude statusline script and the optional Codex provider.
+# The install hook in sbx-statusline.yaml configures Claude. The v2 kit shipped it through
 # the files/home/ tree convention, which v3 has no equivalent of, so the same
 # tree lands through a COPY into a staging stage: files/home/ onto /home/agent/,
 # path for path.
 #
-# WHY A STAGING STAGE FOR ONE FILE. Copying straight into a scratch stage with
+# WHY A STAGING STAGE. Copying straight into a scratch stage with
 # `COPY --chown=1000:1000 files/home/ /home/agent/` is the obvious form and it
 # is wrong: BuildKit applies --chown to every parent directory it CREATES, so
 # the overlay would ship `/home` itself owned by uid 1000, and an overlay's
@@ -13,8 +13,8 @@
 # /out/home/agent leaves /home root-owned and gives the agent exactly its own
 # subtree (SPEC-v3 overlay-home-ownership). Same shape as the git-ssh-sign kit.
 #
-# The stage is pinned to $BUILDPLATFORM: it only copies and chowns a shell
-# script, so it has no reason to run under emulation when the kit is published
+# The stage is pinned to $BUILDPLATFORM: it only copies and chowns scripts,
+# so it has no reason to run under emulation when the kit is published
 # for both linux/amd64 and linux/arm64.
 #
 # 1000 rather than `agent`: busybox has no passwd entry for the agent user.

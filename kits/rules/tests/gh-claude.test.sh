@@ -199,6 +199,14 @@ say "From a sub-agent."
 want "$B" "${BANNER/Opus 5.5 · high/Haiku 5.5 · medium}" "" "From a sub-agent." "" "$E"
 GH_CLAUDE_TRANSCRIPT="$tmp/agent.jsonl" GH_CLAUDE_EFFORT=medium run "GH_CLAUDE_TRANSCRIPT and GH_CLAUDE_EFFORT win" 0 "$F" pr comment 12
 
+# ---- Codex on the same host owns a different block ----
+CODEX_BLOCK=('<!-- codex:begin id=my-project -->' 'Codex text.' '<!-- codex:end id=my-project -->')
+cur "Mine." "${CODEX_BLOCK[@]}" "$B" "$BANNER" "" "Old." "" "$E"
+say "New."
+want "Mine." "${CODEX_BLOCK[@]}" "$B" "$BANNER" "" "New." "" "$E"
+run "Claude preserves Codex's block on the same host" 0 "$F" pr edit 12
+cmp "$tmp/want" "$FAKE/body" || { fail=$((fail + 1)); echo 'FAIL: trailing newline was not preserved'; }
+
 # ---- outside a sandbox ----
 cur ""
 say "Hi."

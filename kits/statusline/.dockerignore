@@ -2,6 +2,10 @@
 # copied into the overlay; keep the rest (the host-side Claude Code plugin, docs)
 # out of the context.
 .claude-plugin
+.codex-plugin
+codex-mcp.json
 hooks
 scripts
 README.md
+tests
+**/__pycache__

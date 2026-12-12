@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Publish Codex-owned GitHub text without changing other authors' blocks.
+set -u
+PROGRAM=gh-codex
+AGENT=codex
+LABEL=Codex
+BASE='🤖 [Codex](https://developers.openai.com/codex)'
+model=${GH_CODEX_MODEL:-}
+# Effort is optional: the documented Codex hook payload does not provide it.
+effort=${GH_CODEX_EFFORT:-}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+lib="$here/../lib/sbx-rules"
+# Source checkout; installed copies keep the library next to bin/ and hooks/.
+[ -d "$lib" ] || lib="$here/../../../../lib"
+source "$lib/publish.sh"

@@ -1,7 +1,8 @@
-# The kit's build context is this directory (kits/rules). Only files/home/ is
+# The kit's build context is this directory (kits/rules). files/home/ and lib/ are
 # copied into the overlay; keep the rest (the host-side Claude Code plugin, docs)
 # out of the context.
 .claude-plugin
+.codex-plugin
 hooks
 scripts
 README.md
