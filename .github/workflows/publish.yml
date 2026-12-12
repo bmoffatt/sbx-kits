@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kit: [statusline, rules, tmux, rex]
+        kit: [statusline, rules, tmux, tmux-pane-bell, rex]
     env:
       DIR: kits/${{ matrix.kit }}
       DESCRIPTOR: kits/${{ matrix.kit }}/sbx-${{ matrix.kit }}.yaml
@@ -75,6 +75,10 @@ jobs:
       - name: Test kit
         if: steps.plan.outputs.publish == 'true' || github.event_name == 'pull_request'
         run: |
+          if [ "${{ matrix.kit }}" = tmux-pane-bell ] && ! command -v tmux >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y tmux
+          fi
           shopt -s nullglob
           for t in "$DIR"/tests/*.test.sh; do
             echo "::group::$t"

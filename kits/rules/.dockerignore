@@ -3,7 +3,10 @@
 # out of the context.
 .claude-plugin
 .codex-plugin
-hooks
-scripts
+hooks/*
+!hooks/codex.json
+scripts/*
+!scripts/install-codex-managed.sh
+!scripts/sync-codex.sh
 README.md
 tests

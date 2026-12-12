@@ -12,6 +12,11 @@
       "name": "sbx-rules",
       "source": "./kits/rules",
       "description": "Claude rules: re-read files before editing and prefer small targeted edits when others may be editing too"
+    },
+    {
+      "name": "sbx-tmux-pane-bell",
+      "source": "./kits/tmux-pane-bell",
+      "description": "Highlight the tmux pane that sent a Claude notification"
     }
   ]
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Plugin SessionStart: update the stable wrapper path, then supply instructions.
-# Hook registration belongs to the plugin; do not also write user hooks.json.
+# SessionStart: update the stable wrapper path, then supply instructions.
+# Both the plugin and sandbox kit register this hook themselves.
 set -eu
 root=${PLUGIN_ROOT:?Codex plugin root is required}
 cfg=${CODEX_HOME:-$HOME/.codex}

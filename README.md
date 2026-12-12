@@ -5,8 +5,9 @@ My [sbx](https://docs.docker.com/ai/sandboxes/) (Docker Sandboxes) kits, one dir
 | Kit | What it does | sbx kit | Claude Code plugin |
 | --- | --- | --- | --- |
 | [`statusline`](kits/statusline) | Two-row Claude/Codex statusline: directory, git, model, context, memory/load, cost, rate-limit gauges | `docker.io/bmoffatt/sbx-statusline` | `sbx-statusline` |
-| [`rules`](kits/rules) | Claude rules; shared GitHub publishing hooks for Claude and local Codex | `docker.io/bmoffatt/sbx-rules` | `sbx-rules` |
+| [`rules`](kits/rules) | Claude rules and GitHub publishing hooks for Claude and Codex | `docker.io/bmoffatt/sbx-rules` | `sbx-rules` |
 | [`tmux`](kits/tmux) | Shells and agents in a tmux session; agent teams as split panes | `docker.io/bmoffatt/sbx-tmux` | (sandbox only) |
+| [`tmux-pane-bell`](kits/tmux-pane-bell) | Coral pane alerts for Claude notifications and Codex turn completion | `docker.io/bmoffatt/sbx-tmux-pane-bell` | `sbx-tmux-pane-bell` |
 | [`rex`](kits/rex) | The Rex CLI, and a Rex server running for the `agent` account, ready for the Rex app | `docker.io/bmoffatt/sbx-rex` | (sandbox only) |
 
 ## Use

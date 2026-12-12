@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+kit=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+server=(tmux -S "$tmp/tmux.sock")
+cleanup() {
+    "${server[@]}" kill-server 2>/dev/null || true
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+export HOME="$tmp/home" CODEX_HOME="$tmp/codex" CLAUDE_CONFIG_DIR="$tmp/claude"
+mkdir -p "$HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$tmp/etc/codex"
+echo '{"hooks":{"Notification":[{"hooks":[{"type":"command","command":"existing-claude"}]}]},"theme":"auto"}' > "$CLAUDE_CONFIG_DIR/settings.json"
+echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"existing-codex"}]}]}}' > "$CODEX_HOME/hooks.json"
+echo 'notify = ["existing-notifier"]' > "$CODEX_HOME/config.toml"
+system_hooks="$tmp/etc/codex/hooks.json"
+echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"existing-managed"}]}]}}' > "$system_hooks"
+rules_installer="$kit/../rules/scripts/install-codex-managed.sh"
+overlay="$kit/files/usr/local"
+install_hook="$overlay/lib/sbx-tmux-pane-bell/install-hook"
+bell="$overlay/bin/tmux-pane-bell"
+
+cp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$rules_installer" "$system_hooks"
+"$install_hook" "$system_hooks" Stop
+cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
+cp "$system_hooks" "$tmp/codex.json"
+"$install_hook" "$CLAUDE_CONFIG_DIR/settings.json" Notification
+"$install_hook" "$system_hooks" Stop
+"$rules_installer" "$system_hooks"
+cmp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/claude.json"
+cmp "$system_hooks" "$tmp/codex.json"
+cmp "$CODEX_HOME/hooks.json" "$tmp/user-hooks.json"
+jq -e '.theme == "auto" and [.hooks.Notification[].hooks[].command] ==
+    ["existing-claude", "/usr/local/bin/tmux-pane-bell"]' "$tmp/claude.json"
+jq -e '.hooks.SessionStart[0].hooks[0].command == "existing-managed" and
+    .hooks.SessionStart[1].hooks[0].command ==
+      "PLUGIN_ROOT=/usr/local/lib/sbx-rules /bin/bash \"/usr/local/lib/sbx-rules/scripts/sync-codex.sh\"" and
+    [.hooks.Stop[].hooks[].command] == ["/usr/local/bin/tmux-pane-bell"] and
+    [.hooks.PreToolUse[].hooks[].command] == [
+      "/bin/bash \"/usr/local/lib/sbx-rules/files/home/.codex/hooks/require-github-banner.sh\"",
+      "/bin/bash \"/usr/local/lib/sbx-rules/files/home/.codex/hooks/require-draft-pr.sh\""
+    ]' "$system_hooks"
+[[ $(stat -c %a "$system_hooks") == 644 ]]
+grep -Fx 'notify = ["existing-notifier"]' "$CODEX_HOME/config.toml"
+
+"${server[@]}" -f /dev/null new-session -d -s test -n first
+# Load the same config as the tmux kit, substituting the source-tree fragment.
+sed "s|/etc/tmux-pane-bell.conf|$kit/files/etc/tmux-pane-bell.conf|" \
+    "$kit/../tmux/files/etc/tmux.conf" | "${server[@]}" source-file -
+"${server[@]}" split-window -dh
+format=$("${server[@]}" show-options -gv pane-border-format)
+pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }
+
+TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell"
+[[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
+"${server[@]}" display-message -p -t %1 "$format" | grep -F '#[bg=#ff6b6b,fg=black,bold]'
+"${server[@]}" select-pane -t %1
+[[ -z $(pane_flag %1) ]]
+
+"${server[@]}" select-pane -t %0
+"${server[@]}" send-keys -t %1 "env -u TMUX -u TMUX_PANE setsid --wait '$bell' </dev/null >/dev/null 2>&1" Enter
+for _ in {1..30}; do
+    [[ $(pane_flag %1) == 1 ]] && break
+    sleep 0.1
+done
+[[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
+"${server[@]}" new-window -d -n second
+"${server[@]}" set-option -pt %2 @bell 1
+"${server[@]}" select-window -t :second
+[[ -z $(pane_flag %2) && $(pane_flag %1) == 1 ]]

@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${PLUGIN_ROOT}/files/usr/local/bin/tmux-pane-bell\""
+          }
+        ]
+      }
+    ]
+  }
+}

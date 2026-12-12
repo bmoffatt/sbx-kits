@@ -104,9 +104,21 @@ To uninstall, remove the three `sbx-rules` command entries from `hooks.json`, th
 
 A plugin can't ship rules, so the plugin ships a `SessionStart` hook (`scripts/sync.sh`) that copies `files/home/.claude/rules/*.md` into `~/.claude/rules/` every session. It overwrites same-named files, so local edits to those are reverted. To remove it, uninstall the plugin and delete the copied files from `~/.claude/rules/`.
 
-### sbx Claude sandbox kit
+### Sandbox kit
 
-It is a [v3 kit](https://github.com/docker/sandbox-kit-spec) (`sbx-rules.yaml` plus `sbx-rules.dockerfile`), so it composes with the v3 `claude` kit and with `sbx-statusline`, but **not** with v1/v2 kits: sbx rejects a sandbox that mixes the two formats. It requires the `claude` kit and `jq`.
+In Codex sandboxes, the kit registers its GitHub hooks in
+`/etc/codex/hooks.json`. Codex treats these hooks as managed, so they run
+without a user approval step. Other registered hooks and their trust settings
+are preserved.
+
+```sh
+sbx run codex --kit docker.io/bmoffatt/sbx-rules:latest --name my-project
+```
+
+The local Codex plugin still uses the approval flow described above. Inside a
+sandbox that uses the kit, use the managed hooks alone to avoid duplicate runs.
+
+It is a [v3 kit](https://github.com/docker/sandbox-kit-spec) and composes with the v3 Claude and Codex workloads. It requires `jq`.
 
 ``` sh
 sbx run claude --kit docker.io/bmoffatt/sbx-rules:latest --name my-project

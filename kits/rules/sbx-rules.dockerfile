@@ -19,6 +19,11 @@ FROM --platform=$BUILDPLATFORM busybox:1.37 AS stage
 COPY files/home/ /out/home/agent/
 COPY lib/ /out/home/agent/.claude/lib/sbx-rules/
 COPY lib/ /out/home/agent/.codex/lib/sbx-rules/
+# Keep every script and library loaded by the managed Codex hooks root-owned.
+COPY files/home/.codex/ /out/usr/local/lib/sbx-rules/files/home/.codex/
+COPY lib/ /out/usr/local/lib/sbx-rules/lib/
+COPY hooks/codex.json /out/usr/local/lib/sbx-rules/hooks/codex.json
+COPY --chmod=0755 scripts/install-codex-managed.sh scripts/sync-codex.sh /out/usr/local/lib/sbx-rules/scripts/
 # The hooks run directly from settings.json and Claude runs gh-claude by path, so
 # they need the exec bit; the rules do not.
 RUN chown -R 1000:1000 /out/home/agent && \
