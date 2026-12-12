@@ -1,6 +1,6 @@
 {
   "name": "sbx-tmux-pane-bell",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Highlight the tmux pane where a Codex turn finished",
   "author": { "name": "Bryan Moffatt" },
   "homepage": "https://github.com/bmoffatt/sbx-kits/tree/main/kits/tmux-pane-bell",

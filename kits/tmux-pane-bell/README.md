@@ -1,7 +1,8 @@
 # tmux-pane-bell
 
-In a split tmux window, Claude notifications and completed Codex turns turn
-the originating pane's border label coral. Selecting the pane clears its alert.
+In a split tmux window, Claude notifications, Claude questions
+(`AskUserQuestion`) and completed Codex turns turn the originating pane's
+border label coral. Selecting the pane clears its alert.
 
 ## Sandbox
 
@@ -11,7 +12,8 @@ sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest \
 ```
 
 Use `sbx run codex` for Codex. The mixin adds a Claude `Notification`
-hook to `settings.json` and a managed Codex `Stop` hook to
+hook and a `PreToolUse` hook matching `AskUserQuestion` to `settings.json`
+(Claude sends no notification when it asks a question) and a managed Codex `Stop` hook to
 `/etc/codex/hooks.json`, preserving existing entries. Codex trusts the system
 hook automatically inside the sandbox.
 
