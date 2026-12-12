@@ -7,6 +7,7 @@ Monorepo of sbx (Docker Sandboxes) kits. Each kit is a directory under `kits/` a
 - `sbx-<name>.yaml` + `sbx-<name>.dockerfile`: the v3 sbx kit. The build context is this directory. `version:` is the published tag, so bump it when the kit's content or declarations change.
 - `files/home/`: the tree overlaid onto `/home/agent/` in the sandbox, and read by the plugin's sync script.
 - `.claude-plugin/plugin.json`, `hooks/hooks.json`, `scripts/sync.sh`: the host plugin (`${CLAUDE_PLUGIN_ROOT}` is the kit directory).
+- `rules` and `statusline` also have `.codex-plugin/plugin.json` manifests; `.agents/plugins/marketplace.json` is the Codex catalog. Keep Codex hook declarations separate from Claude's, and bump each Codex plugin version with its kit version. `python3 tests/codex-plugins.test.py` verifies Git marketplace installation with the local Codex CLI.
 - `.dockerignore`: keeps the plugin files and README out of the kit image.
 - `README.md`.
 

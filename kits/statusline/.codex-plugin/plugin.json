@@ -1,0 +1,14 @@
+{
+  "name": "sbx-statusline",
+  "version": "1.3.1",
+  "description": "Two-row local Codex footer with git, model, context, memory, cost, and rate-limit gauges",
+  "author": { "name": "Bryan Moffatt" },
+  "homepage": "https://github.com/bmoffatt/sbx-kits/tree/main/kits/statusline",
+  "repository": "https://github.com/bmoffatt/sbx-kits",
+  "mcpServers": "./codex-mcp.json",
+  "hooks": { "hooks": {} },
+  "interface": {
+    "displayName": "sbx statusline",
+    "shortDescription": "Two-row terminal footer for local Codex"
+  }
+}

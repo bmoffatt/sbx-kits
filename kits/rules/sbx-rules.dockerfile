@@ -17,10 +17,13 @@
 FROM --platform=$BUILDPLATFORM busybox:1.37 AS stage
 
 COPY files/home/ /out/home/agent/
+COPY lib/ /out/home/agent/.claude/lib/sbx-rules/
+COPY lib/ /out/home/agent/.codex/lib/sbx-rules/
 # The hooks run directly from settings.json and Claude runs gh-claude by path, so
 # they need the exec bit; the rules do not.
 RUN chown -R 1000:1000 /out/home/agent && \
-    chmod 0755 /out/home/agent/.claude/hooks/*.sh /out/home/agent/.claude/bin/*
+    chmod 0755 /out/home/agent/.claude/hooks/*.sh /out/home/agent/.claude/bin/* \
+        /out/home/agent/.codex/hooks/*.sh /out/home/agent/.codex/bin/*
 
 FROM scratch
 COPY --from=stage /out /

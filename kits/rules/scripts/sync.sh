@@ -18,3 +18,4 @@ sync() { # source-dir dest-dir glob mode
 }
 sync "$src/rules" "$cfg/rules" '*.md' 0644
 sync "$src/bin" "$cfg/bin" '*' 0755
+sync "$CLAUDE_PLUGIN_ROOT/lib" "$cfg/lib/sbx-rules" '*.sh' 0644

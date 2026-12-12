@@ -7,6 +7,8 @@ the second. It ships two ways, both using the same script:
 - [Claude Code plugin](#claude-code-plugin-host) for Claude Code running directly on your machine
 - [sbx kit](#sbx-claude-sandbox-kit) for Docker sandboxes
 
+There is also a [local Codex version](#local-codex) using Codex's experimental MCP statusline interface.
+
 A leading icon shows where Claude is running: apple on the macOS host, whale plus the sandbox name inside a sandbox,
 penguin on other Linux.
 
@@ -28,6 +30,56 @@ the old name-only look.
 Memory comes from the cgroup v2 limit when there is one, else `/proc/meminfo` (used = total minus available). On macOS
 it comes from `sysctl hw.memsize` and `vm_stat`, with used computed the way Activity Monitor does (app memory plus
 wired plus compressed). Load is the 1-minute average. If a source is missing, that part of the segment is left out.
+
+### Local Codex
+
+Install the bundled MCP provider from the Git marketplace:
+
+```sh
+codex plugin marketplace add bmoffatt/sbx-kits
+codex plugin add sbx-statusline@sbx-kits
+codex features enable tui_extensions_statusline
+```
+
+Use a ref containing the Codex manifests, or add the local repo path while testing unpublished changes. Restart the TUI, start a new conversation, and select **sbx statusline** in `/statusline` → **Choose a status line provider**. This route loads the provider directly from the plugin cache; it needs no separate `codex mcp add` or script-copy step. Requires Python 3.9+ on the app-server host. `IS_SANDBOX` and `HOSTNAME` are forwarded to the provider. The Codex manifest explicitly disables the kit's Claude `SessionStart` hook. The MCP declaration uses `cwd: "."` (resolved against the plugin root) and a relative script path; this compatibility format does not expand `${PLUGIN_ROOT}` in its arguments.
+
+Version 1.3.1 fixes the plugin's MCP startup path. To update an installed Git marketplace copy, run `codex plugin marketplace upgrade sbx-kits` and `codex plugin add sbx-statusline@sbx-kits`, then restart the TUI. Before this PR is merged, the marketplace must track the `codex/local-plugins` branch.
+
+If switching from the direct installer below, run `codex mcp remove sbx-statusline` first to remove the standalone server and avoid duplicate providers. To uninstall the plugin, select the built-in footer and run `codex plugin remove sbx-statusline@sbx-kits`.
+
+The Codex provider follows the same two-row layout, using the terminal's theme colors:
+
+```text
+🐳 my-project …/workspace/sbx-kits │ ⎇ feature │ Δ +42/-8
+GPT … · high │ ctx 42% 42.0k/100.0k │ mem 2.0/8.0G │ load 0.25 │ $1.23 │ 5h ███░░ 62% →1h00m │ 7d █░░░░ 10% →1d00h
+```
+
+The OS/worktree glyphs match the Claude script and require a Nerd Font. Rows wrap when the terminal is narrow. Codex controls the layout and refreshes the provider about once per second; git reads are cached for three seconds per working directory and use bounded subprocess timeouts.
+
+For a direct install without the plugin, run on the machine or inside the container **where the connected Codex app server runs**:
+
+```sh
+bash kits/statusline/scripts/install-codex.sh
+```
+
+Requires Python 3.9+, Git for repository details, and a recent local Codex CLI (tested with 0.175.0). No Python packages or jq are needed for this provider. The installer copies `files/home/.codex/statusline.py` into `$CODEX_HOME/statusline.py` (default `~/.codex/statusline.py`), registers the `sbx-statusline` stdio MCP server with `codex mcp add`, and enables `tui_extensions_statusline` using `codex features enable`. Other configuration stays intact; re-running updates this named server and its script.
+
+Restart the Codex TUI, start a new conversation, then open `/statusline` → **Choose a status line provider** → **sbx statusline**. If you configure the flag manually, it is called **Custom status line** in `/experimental`. Select the provider again if a failed read stopped it; restart its MCP process after updating the Python file. This feature is experimental, so the CLI version matters.
+
+The provider reads the displayed thread's structured snapshot supplied by Codex:
+
+- Model, reasoning effort, service tier, context use, cost/credits, and rate limits come from the snapshot. Missing fields are omitted, including cost when Codex doesn't supply it. The gauges show allowance **used**, with reset countdowns.
+- Directory, branch, and linked-worktree marker come from that thread's working directory. `Δ +N/-N` is the tracked staged + unstaged diff against HEAD, excluding untracked and binary-file line counts; it is not a count attributed to the session. PR number and session duration are omitted because this snapshot does not supply them.
+- Memory and load describe the host/container running the MCP server. Linux prefers a finite cgroup v2 memory limit, otherwise host memory; macOS uses `sysctl` and `vm_stat`.
+- No transcript parsing, account-token reads, GitHub queries, or network requests are needed. Unknown or older rendering clients receive a plain-text footer instead of the structured two-row tree.
+
+This follows the [Codex 0.175.0 bundled authoring guide](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md) and its [snapshot/UI types](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts). The published sbx kit still targets the Claude workload; use the installer for an existing Codex container.
+
+```sh
+bash kits/statusline/tests/statusline.test.sh
+```
+
+To uninstall, choose the built-in provider in `/statusline`, run `codex mcp remove sbx-statusline`, and remove `$CODEX_HOME/statusline.py`. If no other provider needs it, disable the feature with `codex features disable tui_extensions_statusline`.
 
 ### Claude Code plugin (host)
 
