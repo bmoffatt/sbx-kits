@@ -54,6 +54,7 @@ def i: if . == null then "" else (. | round) end;
 , (.agent.name // "")
 , (.output_style.name // "")
 , (.worktree.name // "")
+, (.pr.url // "")
 , (.pr.number // "")
 , (.thinking.enabled // true)
 ] | map(tostring) | join("\u001f")
@@ -61,7 +62,7 @@ JQ_EOF
 
 IFS=$'\x1f' read -r MODEL EFFORT FAST CWD PROJDIR CTXPCT CTXTOK CTXMAX \
   COST DURMS ADDED REMOVED FH_PCT FH_RESET SD_PCT SD_RESET \
-  AGENT STYLE WORKTREE PR THINKING \
+  AGENT STYLE WORKTREE PR_URL PR THINKING \
   < <(printf '%s' "$json" | jq -r "$JQ" 2>/dev/null)
 
 [[ -z "${MODEL:-}" ]] && { printf 'claude'; exit 0; }
@@ -242,7 +243,9 @@ build_line1() {
   if ((ADDED > 0 || REMOVED > 0)); then
     pcs+=("${GREEN}+${ADDED}${R}${D}/${R}${RED}-${REMOVED}${R}")
   fi
-  [[ -n "$PR" ]] && pcs+=("${D}${GRAY}#${PR}${R}")
+  # the full pull request URL; just #N if the session JSON carries no url
+  if [[ -n "$PR_URL" ]]; then pcs+=("${D}${GRAY}${PR_URL}${R}")
+  elif [[ -n "$PR" ]]; then pcs+=("${D}${GRAY}#${PR}${R}"); fi
   pack " " 1 "${pcs[@]}"
 }
 
