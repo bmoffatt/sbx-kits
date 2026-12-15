@@ -9,6 +9,10 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
+# Say which check failed, as an annotation CI shows without opening the log.
+set -E
+trap 'echo "::error file=kits/tmux-pane-bell/tests/pane-bell.test.sh,line=$LINENO::pane-bell test failed at line $LINENO: $BASH_COMMAND"
+    "${server[@]}" list-panes -a -F "#{pane_id} #{pane_current_command} [#{pane_title}] bell=#{@bell}" 2>&1 || true' ERR
 
 export HOME="$tmp/home" CODEX_HOME="$tmp/codex" CLAUDE_CONFIG_DIR="$tmp/claude"
 mkdir -p "$HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$tmp/etc/codex"
@@ -140,18 +144,22 @@ cat > "$CODEX_HOME/session_index.jsonl" <<'INDEX'
 {"id":"session-two","thread_name":"Second [*] thread"}
 {"id":"session-three","thread_name":"Second [*] thread"}
 INDEX
-# Panes count as Codex by their command's name.
+# Panes count as Codex by their command's name. The stand-in is bash under
+# that name, waiting on a builtin: a coreutils sleep can be one multi-call
+# binary that refuses a name it does not know.
 mkdir "$tmp/bin"
-ln -s "$(command -v sleep)" "$tmp/bin/codex"
-"${server[@]}" new-window -d -n codex "$tmp/bin/codex 300"
-"${server[@]}" split-window -d -t :codex "$tmp/bin/codex 300"
-"${server[@]}" split-window -d -t :codex "$tmp/bin/codex 300"
+ln -s "$(command -v bash)" "$tmp/bin/codex"
+fake_codex="'$tmp/bin/codex' --norc --noprofile -c 'read -r _'"
+"${server[@]}" new-window -d -n codex "$fake_codex"
+"${server[@]}" split-window -d -t :codex "$fake_codex"
+"${server[@]}" split-window -d -t :codex "$fake_codex"
 mapfile -t cx < <("${server[@]}" list-panes -t :codex -F '#{pane_id}')
 [[ ${#cx[@]} == 3 ]]
 for _ in {1..30}; do
-    [[ $("${server[@]}" display-message -p -t "${cx[2]}" '#{pane_current_command}') == codex ]] && break
+    [[ $("${server[@]}" list-panes -t :codex -F '#{pane_current_command}' | sort -u) == codex ]] && break
     sleep 0.1
 done
+[[ $("${server[@]}" list-panes -t :codex -F '#{pane_current_command}' | sort -u) == codex ]]
 titles() {
     for i in 0 1 2; do "${server[@]}" select-pane -t "${cx[i]}" -T "$1"; shift; done
 }
