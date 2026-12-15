@@ -52,9 +52,12 @@ jq -e '.hooks.SessionStart[0].hooks[0].command == "existing-managed" and
 grep -Fx 'notify = ["existing-notifier"]' "$CODEX_HOME/config.toml"
 
 "${server[@]}" -f /dev/null new-session -d -s test -n first
-# Load the same config as the tmux kit, substituting the source-tree fragment.
-sed "s|/etc/tmux-pane-bell.conf|$kit/files/etc/tmux-pane-bell.conf|" \
-    "$kit/../tmux/files/etc/tmux.conf" | "${server[@]}" source-file -
+# The kits draw nothing for an alert: load the tmux kit's config, then the
+# example of showing one, the way a user's own config comes after the kit's.
+"${server[@]}" source-file "$kit/../tmux/files/etc/tmux.conf"
+[[ $("${server[@]}" show-options -gv set-titles-string) == '#T' ]]
+! "${server[@]}" show-options -gv pane-border-format | grep -F '@bell'
+"${server[@]}" source-file "$kit/examples/tmux-bell.conf"
 "${server[@]}" split-window -dh
 format=$("${server[@]}" show-options -gv pane-border-format)
 pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }

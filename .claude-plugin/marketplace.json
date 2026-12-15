@@ -16,7 +16,7 @@
     {
       "name": "sbx-tmux-pane-bell",
       "source": "./kits/tmux-pane-bell",
-      "description": "Highlight the tmux pane that sent a Claude notification"
+      "description": "Ring the bell and flag the tmux pane that sent a Claude notification"
     }
   ]
 }

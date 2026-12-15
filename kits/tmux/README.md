@@ -36,7 +36,7 @@ sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest --kit-arg conf=https://e
 sbx run claude --kit docker.io/bmoffatt/sbx-tmux:latest --kit-arg "conf=$(base64 < ~/.tmux.keys.conf)" --name my-project
 ```
 
-A URL is fetched from inside the sandbox, so its host has to be allowed by the sandbox's network policy. Keep a sandbox-safe subset of your host config in its own file, `~/.tmux.keys.conf` say, sourced from your real `~/.tmux.conf`, and send that: anything naming host paths or plugins won't work inside.
+A URL is fetched from inside the sandbox, so its host has to be allowed by the sandbox's network policy. Keep a sandbox-safe subset of your host config in its own file, `~/.tmux.keys.conf` say, sourced from your real `~/.tmux.conf`, and send that: anything naming host paths or plugins won't work inside. The arg takes one file, so several are concatenated first: `conf=$(cat ~/.tmux.keys.conf ~/.tmux.bell.conf | base64 | tr -d '\n')`.
 
 ### Options
 
