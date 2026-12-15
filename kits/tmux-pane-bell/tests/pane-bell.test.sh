@@ -65,7 +65,7 @@ pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }
 out_title() { "${server[@]}" display-message -p -t %0 '#{T:set-titles-string}'; }
 [[ $(out_title) != '🔔 '* ]]
 
-TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell"
+TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell" </dev/null
 [[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
 "${server[@]}" display-message -p -t %1 "$format" | grep -F '#[fg=red,reverse,bold]'
 # A pending alert in another pane puts a bell on the outgoing title.
@@ -129,3 +129,31 @@ set_title '🔔2 second alert' 1/2
 "${server[@]}" set-option -pu -t %1 @bell
 set_title '🔔 one cleared' /1
 set_title 'idle' /0
+
+# Codex can run its hooks in a daemon shared by several Codex terminals, whose
+# TMUX_PANE is that of the terminal that started it. The payload's session is
+# looked up in Codex's session index, and the pane showing that thread in its
+# title is the one marked.
+cat > "$CODEX_HOME/session_index.jsonl" <<'INDEX'
+{"id":"session-one","thread_name":"First thread"}
+{"id":"session-two","thread_name":"Old name"}
+{"id":"session-two","thread_name":"Second [*] thread"}
+INDEX
+codex_stop() {
+    for p in %0 %1 %2; do "${server[@]}" set-option -pu -t "$p" @bell; done
+    printf '{"session_id":"%s","hook_event_name":"Stop"}' "$1" |
+        TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%0 "$bell"
+    echo "$(pane_flag %0)/$(pane_flag %1)/$(pane_flag %2)"
+}
+"${server[@]}" select-pane -t %0 -T 'First thread | work'
+"${server[@]}" select-pane -t %1 -T 'Second [*] thread | work'
+"${server[@]}" select-pane -t %2 -T 'unrelated'
+[[ $(codex_stop session-one) == 1// ]]
+[[ $(codex_stop session-two) == /1/ ]]
+# Mid-turn the title has a spinner in front.
+"${server[@]}" select-pane -t %1 -T '⠼ Second [*] thread | work'
+[[ $(codex_stop session-two) == /1/ ]]
+# No match, or more than one: the hook's own TMUX_PANE stands.
+[[ $(codex_stop session-unknown) == 1// ]]
+"${server[@]}" select-pane -t %2 -T 'Second [*] thread | other'
+[[ $(codex_stop session-two) == 1// ]]

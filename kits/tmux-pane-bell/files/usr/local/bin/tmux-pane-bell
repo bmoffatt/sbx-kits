@@ -1,5 +1,40 @@
 #!/bin/sh
 # Mark the pane running the agent, even if focus has moved elsewhere.
+
+# TMUX_PANE is the agent's pane, except when Codex runs its hooks in a daemon
+# shared by several Codex terminals: the daemon keeps the TMUX_PANE of
+# whichever terminal started it. The hook's payload on stdin names the
+# session, Codex's session index names that session's thread, and the terminal
+# showing the thread has it in its pane title ("thread | dir", a spinner in
+# front mid-turn). Prints that pane, if exactly one matches.
+codex_pane() {
+    [ -t 0 ] && return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    index=${CODEX_HOME:-$HOME/.codex}/session_index.jsonl
+    [ -r "$index" ] || return 1
+    IFS= read -r payload || [ -n "$payload" ] || return 1
+    session=$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)
+    [ -n "$session" ] || return 1
+    thread=$(jq -r --arg id "$session" 'select(.id == $id) | .thread_name // empty' \
+        "$index" 2>/dev/null | tail -n 1)
+    [ -n "$thread" ] || return 1
+    panes=$(tmux list-panes -a -F '#{pane_id} #{pane_title}' 2>/dev/null | sort -u |
+        while IFS=' ' read -r id title; do
+            case $title in
+                "$thread | "*|*" $thread | "*) echo "$id" ;;
+            esac
+        done)
+    case $panes in
+        ''|*'
+'*) return 1 ;;
+    esac
+    echo "$panes"
+}
+
+if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
+    pane=$(codex_pane) && TMUX_PANE=$pane
+fi
+
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&
     tmux set-option -p -t "$TMUX_PANE" @bell 1 2>/dev/null; then
     # @bell is known only to this tmux. Ring a real bell in the pane as well:

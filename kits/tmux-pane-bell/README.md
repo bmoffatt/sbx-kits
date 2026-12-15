@@ -39,6 +39,14 @@ The helper marks the pane through its tmux socket when available. Without
 one (an agent in a sandbox, seen from a tmux on the host) it sets the pane
 title to `🔔 agent` and rings the bell.
 
+Several Codex terminals can share one background daemon, which runs the
+hooks with the environment of whichever terminal started it. So for Codex
+the helper does not trust `TMUX_PANE` alone: it reads the session from the
+hook's payload, looks up that session's thread name in Codex's
+`session_index.jsonl`, and marks the pane whose title shows that thread. It
+needs `jq` for this, and falls back to `TMUX_PANE` when no pane, or more
+than one, matches (a thread not yet named, two panes on the same thread).
+
 ## Showing the alert
 
 What an alert looks like, and when it clears, is your tmux config's to say.
