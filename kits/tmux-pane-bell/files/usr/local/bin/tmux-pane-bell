@@ -3,36 +3,62 @@
 
 # TMUX_PANE is the agent's pane, except when Codex runs its hooks in a daemon
 # shared by several Codex terminals: the daemon keeps the TMUX_PANE of
-# whichever terminal started it. The hook's payload on stdin names the
-# session, Codex's session index names that session's thread, and the terminal
-# showing the thread has it in its pane title ("thread | dir", a spinner in
-# front mid-turn). Prints that pane, if exactly one matches.
+# whichever terminal started it. Codex records no link from a session to its
+# terminal, so the pane is found by its title, which a Codex terminal sets to
+# "thread | dir" (the first prompt, until the thread is named) with a spinner
+# in front while a turn runs. The Stop hook runs before the turn ends, so the
+# pane that is stopping still has its spinner. Prints the one pane that fits:
+# a Codex pane with a spinner, showing this session's thread if it has a name
+# and no other session's thread if it has none; failing that, the only pane
+# showing the thread at all.
 codex_pane() {
     [ -t 0 ] && return 1
     command -v jq >/dev/null 2>&1 || return 1
-    index=${CODEX_HOME:-$HOME/.codex}/session_index.jsonl
-    [ -r "$index" ] || return 1
+    home=${CODEX_HOME:-$HOME/.codex}
     IFS= read -r payload || [ -n "$payload" ] || return 1
     session=$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)
     [ -n "$session" ] || return 1
-    thread=$(jq -r --arg id "$session" 'select(.id == $id) | .thread_name // empty' \
-        "$index" 2>/dev/null | tail -n 1)
-    [ -n "$thread" ] || return 1
-    panes=$(tmux list-panes -a -F '#{pane_id} #{pane_title}' 2>/dev/null | sort -u |
-        while IFS=' ' read -r id title; do
-            case $title in
-                "$thread | "*|*" $thread | "*) echo "$id" ;;
-            esac
-        done)
-    case $panes in
-        ''|*'
-'*) return 1 ;;
+    # Codex's own hooks only: a Claude payload has a session too.
+    case $(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null) in
+        "$home"/*) ;;
+        *) return 1 ;;
     esac
-    echo "$panes"
+    thread= threads=
+    if [ -r "$home/session_index.jsonl" ]; then
+        threads=$(jq -r '.thread_name // empty' "$home/session_index.jsonl" 2>/dev/null)
+        thread=$(jq -r --arg id "$session" 'select(.id == $id) | .thread_name // empty' \
+            "$home/session_index.jsonl" 2>/dev/null | tail -n 1)
+    fi
+    tmux list-panes -a -F '#{pane_id} #{pane_current_command} #{pane_title}' 2>/dev/null |
+        sort -u | {
+        busy= idle=
+        while IFS=' ' read -r id command title; do
+            case $command in *codex*) ;; *) continue ;; esac
+            # a spinner is one short word with no letters or digits
+            spinning=
+            first=${title%% *}
+            case $first in
+                "$title"|*[A-Za-z0-9]*|?????*) ;;
+                *) spinning=1 title=${title#* } ;;
+            esac
+            case $title in *" | "*) label=${title% | *} ;; *) continue ;; esac
+            if [ -n "$thread" ]; then
+                [ "$label" = "$thread" ] || continue
+            else
+                [ -n "$spinning" ] || continue
+                printf '%s\n' "$threads" | grep -Fxq -- "$label" && continue
+            fi
+            if [ -n "$spinning" ]; then busy="$busy $id"; else idle="$idle $id"; fi
+        done
+        set -- $busy
+        [ $# -eq 0 ] && set -- $idle
+        [ $# -eq 1 ] && echo "$1"
+    }
 }
 
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
-    pane=$(codex_pane) && TMUX_PANE=$pane
+    pane=$(codex_pane)
+    [ -n "$pane" ] && TMUX_PANE=$pane
 fi
 
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&

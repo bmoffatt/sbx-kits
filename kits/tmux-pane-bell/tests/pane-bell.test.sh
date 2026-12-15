@@ -131,29 +131,59 @@ set_title '🔔 one cleared' /1
 set_title 'idle' /0
 
 # Codex can run its hooks in a daemon shared by several Codex terminals, whose
-# TMUX_PANE is that of the terminal that started it. The payload's session is
-# looked up in Codex's session index, and the pane showing that thread in its
-# title is the one marked.
+# TMUX_PANE is that of the terminal that started it. The helper finds the
+# session's pane by its title instead: "thread | dir", a spinner in front
+# while a turn runs, as it still does when the Stop hook fires.
 cat > "$CODEX_HOME/session_index.jsonl" <<'INDEX'
 {"id":"session-one","thread_name":"First thread"}
 {"id":"session-two","thread_name":"Old name"}
 {"id":"session-two","thread_name":"Second [*] thread"}
+{"id":"session-three","thread_name":"Second [*] thread"}
 INDEX
-codex_stop() {
-    for p in %0 %1 %2; do "${server[@]}" set-option -pu -t "$p" @bell; done
-    printf '{"session_id":"%s","hook_event_name":"Stop"}' "$1" |
-        TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%0 "$bell"
-    echo "$(pane_flag %0)/$(pane_flag %1)/$(pane_flag %2)"
+# Panes count as Codex by their command's name.
+mkdir "$tmp/bin"
+ln -s "$(command -v sleep)" "$tmp/bin/codex"
+"${server[@]}" new-window -d -n codex "$tmp/bin/codex 300"
+"${server[@]}" split-window -d -t :codex "$tmp/bin/codex 300"
+"${server[@]}" split-window -d -t :codex "$tmp/bin/codex 300"
+mapfile -t cx < <("${server[@]}" list-panes -t :codex -F '#{pane_id}')
+[[ ${#cx[@]} == 3 ]]
+for _ in {1..30}; do
+    [[ $("${server[@]}" display-message -p -t "${cx[2]}" '#{pane_current_command}') == codex ]] && break
+    sleep 0.1
+done
+titles() {
+    for i in 0 1 2; do "${server[@]}" select-pane -t "${cx[i]}" -T "$1"; shift; done
 }
-"${server[@]}" select-pane -t %0 -T 'First thread | work'
-"${server[@]}" select-pane -t %1 -T 'Second [*] thread | work'
-"${server[@]}" select-pane -t %2 -T 'unrelated'
-[[ $(codex_stop session-one) == 1// ]]
-[[ $(codex_stop session-two) == /1/ ]]
-# Mid-turn the title has a spinner in front.
-"${server[@]}" select-pane -t %1 -T '⠼ Second [*] thread | work'
-[[ $(codex_stop session-two) == /1/ ]]
-# No match, or more than one: the hook's own TMUX_PANE stands.
-[[ $(codex_stop session-unknown) == 1// ]]
-"${server[@]}" select-pane -t %2 -T 'Second [*] thread | other'
-[[ $(codex_stop session-two) == 1// ]]
+# The daemon's pane (%0) and the three Codex panes: which are marked after a Stop.
+codex_stop() {
+    for p in %0 "${cx[@]}"; do "${server[@]}" set-option -pu -t "$p" @bell; done
+    printf '{"session_id":"%s","transcript_path":"%s/rollout.jsonl","hook_event_name":"Stop"}' \
+        "$1" "${2:-$CODEX_HOME/sessions}" |
+        TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%0 "$bell"
+    echo "$(pane_flag %0):$(pane_flag "${cx[0]}")/$(pane_flag "${cx[1]}")/$(pane_flag "${cx[2]}")"
+}
+
+# The pane showing the session's thread, spinning or not, and under its latest name.
+titles 'First thread | work' '⠼ Second [*] thread | work' 'unrelated | work'
+[[ $(codex_stop session-one) == :1// ]]
+[[ $(codex_stop session-two) == :/1/ ]]
+# Two sessions with the same thread name: the one mid-turn is the one stopping.
+titles 'First thread | work' '⠼ Second [*] thread | work' 'Second [*] thread | other'
+[[ $(codex_stop session-two) == :/1/ ]]
+titles 'First thread | work' 'Second [*] thread | work' '⠋ Second [*] thread | other'
+[[ $(codex_stop session-three) == ://1 ]]
+# A first turn ends before the thread is named; the title is the prompt. The
+# spinning pane that shows no other session's thread is taken.
+titles '⠼ First thread | work' 'Second [*] thread | work' '⠋ what is the capital of ... | work'
+[[ $(codex_stop session-new) == ://1 ]]
+# Nothing to tell panes apart by: the hook's own TMUX_PANE stands.
+titles 'First thread | work' 'Second [*] thread | work' 'Second [*] thread | other'
+[[ $(codex_stop session-two) == 1:// ]]
+titles '⠼ hi | work' 'Second [*] thread | work' '⠋ hi | other'
+[[ $(codex_stop session-new) == 1:// ]]
+titles 'First thread | work' 'plain title' '⠋ no separator'
+[[ $(codex_stop session-new) == 1:// ]]
+# A payload that is not Codex's (Claude has a session too) is never looked up.
+titles 'First thread | work' '⠼ Second [*] thread | work' '⠋ hi | work'
+[[ $(codex_stop session-new /somewhere/else) == 1:// ]]

@@ -41,11 +41,19 @@ title to `🔔 agent` and rings the bell.
 
 Several Codex terminals can share one background daemon, which runs the
 hooks with the environment of whichever terminal started it. So for Codex
-the helper does not trust `TMUX_PANE` alone: it reads the session from the
-hook's payload, looks up that session's thread name in Codex's
-`session_index.jsonl`, and marks the pane whose title shows that thread. It
-needs `jq` for this, and falls back to `TMUX_PANE` when no pane, or more
-than one, matches (a thread not yet named, two panes on the same thread).
+the helper does not trust `TMUX_PANE` alone, and Codex records no link from
+a session to its terminal, so it goes by the pane title. A Codex terminal
+titles its pane `thread | dir` (the first prompt, until the thread is named)
+with a spinner in front while a turn runs, and the Stop hook fires before
+the turn ends. The helper marks the Codex pane that still has its spinner
+and shows the session's thread, which it looks up in Codex's
+`session_index.jsonl` (this needs `jq`). For a first turn, not yet named, it
+takes the spinning pane that shows no other session's thread.
+
+It falls back to `TMUX_PANE`, the pane of the terminal that started the
+daemon, when that leaves no pane or more than one: two Codex panes
+finishing a turn at the same moment with the same thread name, or both on
+their first turn.
 
 ## Showing the alert
 
