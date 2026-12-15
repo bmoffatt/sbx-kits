@@ -2,7 +2,13 @@
 
 In a split tmux window, Claude notifications, Claude questions
 (`AskUserQuestion`) and completed Codex turns turn the originating pane's
-border label coral. Selecting the pane clears its alert.
+border label into a red block and ring the terminal bell in that pane.
+Selecting the pane clears its alert.
+
+The bell is what reaches past the sandbox's tmux: tmux passes it to its
+client, so a terminal or a host tmux wrapping the session (over ssh, say)
+flags the window too. tmux marks a window with `!` only when it is not the
+current one.
 
 ## Sandbox
 

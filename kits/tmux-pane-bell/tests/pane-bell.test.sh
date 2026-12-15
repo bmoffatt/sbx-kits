@@ -62,6 +62,12 @@ pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }
 TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell"
 [[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
 "${server[@]}" display-message -p -t %1 "$format" | grep -F '#[fg=red,reverse,bold]'
+# The bell also rings in the pane, so tmux flags the window and tells its client.
+for _ in {1..30}; do
+    [[ $("${server[@]}" display-message -p -t %1 '#{window_bell_flag}') == 1 ]] && break
+    sleep 0.1
+done
+[[ $("${server[@]}" display-message -p -t %1 '#{window_bell_flag}') == 1 ]]
 "${server[@]}" select-pane -t %1
 [[ -z $(pane_flag %1) ]]
 

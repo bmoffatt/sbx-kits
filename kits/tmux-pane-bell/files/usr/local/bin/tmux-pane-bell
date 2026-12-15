@@ -2,6 +2,13 @@
 # Mark the pane running the agent, even if focus has moved elsewhere.
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&
     tmux set-option -p -t "$TMUX_PANE" @bell 1 2>/dev/null; then
+    # @bell is known only to this tmux. Ring a real bell in the pane as well:
+    # tmux passes it on to its client, so whatever wraps this tmux (a
+    # terminal, or another tmux at the far end of ssh) flags it too.
+    tty=$(tmux display-message -p -t "$TMUX_PANE" '#{pane_tty}' 2>/dev/null)
+    if [ -c "$tty" ]; then
+        { printf '\a' > "$tty"; } 2>/dev/null
+    fi
     exit 0
 fi
 
@@ -17,7 +24,7 @@ while [ "${pid:-0}" -gt 1 ]; do
     case $device in
         /dev/pts/[0-9]*|/dev/tty*)
             if [ -c "$device" ]; then
-                printf '\033]2;🔔 agent\033\\' 2>/dev/null > "$device"
+                printf '\033]2;🔔 agent\033\\\a' 2>/dev/null > "$device"
                 exit 0
             fi
             ;;
