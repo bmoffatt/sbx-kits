@@ -84,6 +84,12 @@ for _ in {1..30}; do
     sleep 0.1
 done
 [[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
+# The marker title is not doubled on the way out, with the alert or without.
+[[ $("${server[@]}" display-message -p -t %1 '#{T:set-titles-string}') == '🔔 agent' ]]
+"${server[@]}" select-pane -t %1
+[[ $("${server[@]}" display-message -p -t %1 '#{T:set-titles-string}') == 'agent' ]]
+"${server[@]}" select-pane -t %0
+"${server[@]}" set-option -pt %1 @bell 1
 "${server[@]}" new-window -d -n second
 "${server[@]}" set-option -pt %2 @bell 1
 "${server[@]}" select-window -t :second
