@@ -58,10 +58,15 @@ sed "s|/etc/tmux-pane-bell.conf|$kit/files/etc/tmux-pane-bell.conf|" \
 "${server[@]}" split-window -dh
 format=$("${server[@]}" show-options -gv pane-border-format)
 pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }
+# The title the tmux kit sends out to an enclosing terminal or host tmux.
+out_title() { "${server[@]}" display-message -p -t %0 '#{T:set-titles-string}'; }
+[[ $(out_title) != '🔔 '* ]]
 
 TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell"
 [[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
 "${server[@]}" display-message -p -t %1 "$format" | grep -F '#[fg=red,reverse,bold]'
+# A pending alert in another pane puts a bell on the outgoing title.
+[[ $(out_title) == '🔔 '* ]]
 # The bell also rings in the pane, so tmux flags the window and tells its client.
 for _ in {1..30}; do
     [[ $("${server[@]}" display-message -p -t %1 '#{window_bell_flag}') == 1 ]] && break
@@ -70,6 +75,7 @@ done
 [[ $("${server[@]}" display-message -p -t %1 '#{window_bell_flag}') == 1 ]]
 "${server[@]}" select-pane -t %1
 [[ -z $(pane_flag %1) ]]
+[[ $(out_title) != '🔔 '* ]]
 
 "${server[@]}" select-pane -t %0
 "${server[@]}" send-keys -t %1 "env -u TMUX -u TMUX_PANE setsid --wait '$bell' </dev/null >/dev/null 2>&1" Enter

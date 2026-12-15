@@ -26,7 +26,9 @@ hook automatically inside the sandbox.
 The tmux kit (version 0.1.2 or newer) loads the renderer automatically.
 A custom `pane-border-format` can use the per-pane `@bell` option to show
 its own alert style. If tmux runs on the host, load the renderer on the
-host to display alerts sent across the sandbox boundary.
+host to display alerts sent across the sandbox boundary: with the tmux kit
+(version 0.1.3 or newer) the title the sandbox sends out starts with `🔔 `
+while any of its panes has a pending alert, which the renderer matches.
 
 ## Local Claude and Codex
 
