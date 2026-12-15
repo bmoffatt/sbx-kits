@@ -61,7 +61,7 @@ pane_flag() { "${server[@]}" display-message -p -t "$1" '#{@bell}'; }
 
 TMUX="$tmp/tmux.sock,0,0" TMUX_PANE=%1 "$bell"
 [[ $(pane_flag %1) == 1 && -z $(pane_flag %0) ]]
-"${server[@]}" display-message -p -t %1 "$format" | grep -F '#[bg=#ff6b6b,fg=black,bold]'
+"${server[@]}" display-message -p -t %1 "$format" | grep -F '#[fg=red,reverse,bold]'
 "${server[@]}" select-pane -t %1
 [[ -z $(pane_flag %1) ]]
 
