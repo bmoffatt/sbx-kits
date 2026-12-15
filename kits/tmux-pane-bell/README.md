@@ -48,8 +48,11 @@ What an alert looks like, and when it clears, is your tmux config's to say.
   only signal through the title;
 - selecting or focusing the pane clears `@bell`;
 - the pane's border label turns into a red block while `@bell` is set;
-- the title tmux sends out starts with `🔔 ` while any pane has an alert, so
-  a tmux holding this one in a pane can mark that pane the same way.
+- the title tmux sends out starts with the bell while any pane has an alert,
+  and counts them past one (`🔔 title`, `🔔2 title`, ...), so a tmux holding
+  this one in a pane can mark that pane the same way. It marks the pane only
+  when the count goes up: a second alert behind the same title marks it
+  again, and a title that merely changes (an agent's spinner) does not.
 
 Keep it as a file of its own, sandbox-safe like a key bindings file (no host
 paths, no plugins), and use the one file in both places:

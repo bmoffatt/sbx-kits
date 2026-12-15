@@ -97,3 +97,35 @@ done
 "${server[@]}" set-option -pt %2 @bell 1
 "${server[@]}" select-window -t :second
 [[ -z $(pane_flag %2) && $(pane_flag %1) == 1 ]]
+
+# Two pending alerts are counted on the outgoing title, so a tmux holding this
+# one in a pane sees the title change for the second alert as well.
+"${server[@]}" select-window -t :first
+"${server[@]}" set-option -pt %2 @bell 1
+[[ $(out_title) == '🔔2 '* ]]
+"${server[@]}" set-option -pu -t %2 @bell
+[[ $(out_title) == '🔔 '* ]]
+"${server[@]}" set-option -pu -t %1 @bell
+[[ $(out_title) != '🔔'* ]]
+
+# Coming in, that title marks the pane only when its count goes up: a second
+# alert marks it again, a title that merely changes does not.
+title_state() { "${server[@]}" display-message -p -t %1 '#{@bell}/#{@bell-seen}'; }
+set_title() {
+    printf '\033]2;%s\033\\' "$1" > "$("${server[@]}" display-message -p -t %1 '#{pane_tty}')"
+    for _ in {1..30}; do
+        [[ $(title_state) == "$2" ]] && return
+        sleep 0.1
+    done
+    echo "title '$1': state $(title_state), want $2" >&2
+    return 1
+}
+set_title 'idle' /0
+set_title '🔔 first alert' 1/1
+"${server[@]}" set-option -pu -t %1 @bell
+set_title '🔔 spinner frame' /1
+"${server[@]}" display-message -p -t %1 '#{pane_title}' | grep -Fx '🔔 spinner frame'
+set_title '🔔2 second alert' 1/2
+"${server[@]}" set-option -pu -t %1 @bell
+set_title '🔔 one cleared' /1
+set_title 'idle' /0
